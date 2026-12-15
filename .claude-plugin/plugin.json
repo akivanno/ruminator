@@ -1,0 +1,29 @@
+{
+  "name": "ruminator",
+  "version": "0.1.0",
+  "description": "Lazy senior dev mode with a self-building knowledge graph of your code and docs. Built on ponytail and graphify.",
+  "author": { "name": "Leonardo Vannini" },
+  "license": "Apache-2.0",
+  "userConfig": {
+    "docsModel": {
+      "type": "string",
+      "title": "Docs model",
+      "description": "Which model reads your docs, PDFs and images into the graph: claude (your Claude plan, Haiku), ollama (local), or off. Code is always read for free.",
+      "default": "claude"
+    },
+    "ollamaModel": {
+      "type": "string",
+      "title": "Ollama model",
+      "description": "Local model used when Docs model is ollama. It must already be pulled in Ollama.",
+      "default": "qwen2.5-coder:7b"
+    }
+  },
+  "mcpServers": {
+    "graphify": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "graphifyy[sql,mcp,ollama]==0.9.130", "graphify-mcp"],
+      "env": { "GRAPHIFY_OUT": ".abomasus", "GRAPHIFY_NO_AUTO_REFRESH": "1" }
+    }
+  }
+}
