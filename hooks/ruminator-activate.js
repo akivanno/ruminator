@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Adapted from ponytail (MIT, see LICENSES/ponytail-MIT.txt); renamed for Ruminator.
+// Ruminator: graphify's own `claude -p` runs carry RUMINATOR_CHILD; stay out of them.
+if (process.env.RUMINATOR_CHILD) process.exit(0);
 // ruminator — Claude Code SessionStart activation hook (also Codex, Copilot,
 // Grok, CodeBuddy and Cursor sessionStart)
 //

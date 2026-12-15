@@ -13,8 +13,9 @@ fed by graphify's knowledge graph, which builds itself. The user runs no graphif
 - R3a Session start, background: `graphify update .` — code + Markdown structure, free, no LLM.
 - R3b Session start, background, only if docs/PDFs/images changed: `graphify extract .` with the model from the setting below.
 - R3c Loop guard: the extract process gets `RUMINATOR_CHILD=1`; graphify's `claude -p` children inherit it and every Ruminator hook exits at once when it is set.
-- R3d One extract per repo at a time; fixed token budget and a wall-clock cap per run (a slow local model must not run forever; graphify's own per-call timeout is 600 s with retries); one line to Claude when a new graph is ready.
+- R3d One worker per repo at a time (lock in `.abomasus/.ruminator.lock`, taken over if its owner died or overran). Wall-clock caps: 10 min for the code refresh, 20 min for docs; the whole process tree is killed at the cap. graphify's `--token-budget` only sizes each batch, so the time cap is what bounds a run's cost; one line to Claude when a new graph is ready.
 - R3e Video is out of scope.
+- R29 A graph is only built inside a git repo (the folder `git rev-parse --show-toplevel` names); a session opened in a home or downloads folder never indexes it.
 - R4 PreToolUse nudges toward the graph + graphify MCP server.
 - R27 Nudges point Claude to the MCP tools (`query_graph`, `get_neighbors`, `god_nodes`, `shortest_path`, `affected`), not the `graphify` CLI: in Claude's Bash `graphify` is either missing or lacks `GRAPHIFY_OUT`, so CLI advice would look in the wrong folder. Ruminator wraps `hook-guard` and rewrites its text.
 - R5 Restate the graph after compaction.
@@ -57,6 +58,7 @@ Sample repo: JS, TS, TSX, Python, C#, one .md, one .txt.
 - `extract --backend claude-cli` works headless: 2 docs in 21 s, ~49k input tokens for one chunk, billed to the plan. graphify's own prompt is only ~1k tokens; the rest is the overhead of each `claude -p` session (Claude Code's system prompt, tools, CLAUDE.md, other plugins' start-up context), paid once per chunk of up to ~15 files.
 - `extract --backend ollama` needs the `ollama` extra. With it, the only suitable local model installed (`qwen3.5-rana`, 9B reasoning model, only ~4 of 6.8 GB fit in VRAM, 19.5k context) did not finish one 3-line doc in 25+ min; stopped. The prompt is small (~1k tokens + the doc), so the likely cause is the reasoning model split between GPU and CPU. The default `qwen2.5-coder:7b` is not installed here.
 - Switching backend reuses the cache: unchanged docs are not re-read; only changed docs go to the new model.
+- Step 3 build (2026-12-15): first session on a fresh copy of the sample repo added `.abomasus/` to `.gitignore`, the detached worker outlived the session and finished in 35 s (34 nodes, code + docs). The first doc read cost ~106k Haiku input tokens of plan usage for this 8-file repo. A refresh with nothing changed takes ~4 s and no tokens. A damaged graph.json is deleted and rebuilt, with one full doc re-read (graphify's `update --force` skips a damaged file).
 - Settings: a saved value reaches hooks as `CLAUDE_PLUGIN_OPTION_DOCSMODEL`; `${user_config.*}` in shell-form commands is rejected.
 
 ## Still open
