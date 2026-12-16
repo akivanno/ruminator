@@ -23,7 +23,7 @@ test('hints point at the MCP tools and keep the call-specific nodes (R27)', () =
   assert.match(lib.rewriteHint(SEARCH), /Start with: get_neighbors with label "apply_tax\(\)" \(if that matches more than one node, prefix its file: FILE::label\)\nWhat the graph already has for this call:\n- apply_tax\(\) \(py\/tax\.py L3\)$/);
   assert.match(lib.rewriteHint(READ), /get_neighbors with label "tax\.py"/);
   assert.match(lib.rewriteHint(QUERY_HINT), /query_graph with question "cart total"/);
-  assert.match(lib.rewriteHint(STALE), /refresh has just started/);
+  assert.match(lib.rewriteHint(STALE), /catches up by itself before your next graph question/);
   assert.match(lib.rewriteHint(SEARCH), /FILE::label/, 'ambiguous labels: say how to narrow them');
   assert.equal(lib.isStaleHint(STALE), true);
   assert.equal(lib.isStaleHint(SEARCH), false, 'a node named "stale" further down is not a stale graph');

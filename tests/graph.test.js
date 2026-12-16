@@ -119,43 +119,77 @@ test('leftovers: old ponytail plugin, graphify skill and CLAUDE.md section (R11)
   assert.equal(lib.leftovers(dir).length, 3);
 });
 
-test('edits mark the graph dirty only inside a repo that has one (R3a)', () => {
-  const root = tmp();
-  assert.equal(lib.markDirtyIfProject(root, path.join(root, 'a.py')), false, 'no graph yet: the session start builds it');
+test('the fingerprint follows edits, new files and branch switches, not the graph folder (R3f)', () => {
+  const root = gitRepo();
+  const fp = () => lib.fingerprint(root);
+  const empty = fp();
+  fs.writeFileSync(path.join(root, 'a.py'), 'x = 1\n');
+  const added = fp();
+  assert.notEqual(added.code, empty.code, 'a new file');
+  assert.equal(added.docs, empty.docs, 'a code file never changes the docs part');
   fs.mkdirSync(path.join(root, '.abomasus'));
-  assert.equal(lib.markDirtyIfProject(root, path.join(os.tmpdir(), 'elsewhere.py')), false);
-  assert.equal(lib.markDirtyIfProject(root, path.join(root, '.abomasus', 'graph.json')), false);
-  assert.equal(lib.markDirtyIfProject(root, undefined), false);
-  assert.equal(fs.existsSync(lib.dirtyPath(root)), false);
-  assert.equal(lib.markDirtyIfProject(root, path.join(root, 'src', 'a.py')), true);
-  assert.equal(lib.markDirtyIfProject(root, 'src/b.py'), true, 'relative paths resolve against the repo');
-  assert.equal(fs.existsSync(lib.dirtyPath(root)), true);
+  fs.writeFileSync(path.join(root, '.abomasus', 'graph.json'), '{}');
+  assert.deepEqual(fp(), added, 'the graph folder is not part of the code');
+  spawnSync('git', ['-C', root, 'add', 'a.py']);
+  spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'one']);
+  const committed = fp();
+  assert.notEqual(committed.docs, added.docs, 'HEAD is part of the docs too');
+  fs.writeFileSync(path.join(root, 'a.py'), 'x = 2\n');
+  const edited = fp();
+  fs.writeFileSync(path.join(root, 'a.py'), 'x = 33\n');
+  assert.notEqual(fp().code, edited.code, 'a second edit of an already changed file');
+  fs.writeFileSync(path.join(root, 'notes.md'), '# n\n');
+  assert.notEqual(fp().docs, edited.docs, 'a doc');
+  assert.equal(lib.fingerprint(tmp()), null, 'not a git repo');
 });
 
 test('audit/review refresh does not wait for doc reading (R26)', async () => {
-  const root = tmp();
+  const root = gitRepo();
   assert.match(await lib.syncRefresh(null), /not a git repo/);
   assert.equal(lib.acquireLock(root), true); // a background worker holds the lock...
-  lib.writeStatus(root, { seq: 1, state: 'running', phase: 'docs', messages: [] }); // ...and is past its code pass
   fs.writeFileSync(path.join(root, '.abomasus', 'graph.json'), '{"nodes": [{}, {}, {}]}');
+  fs.writeFileSync(path.join(root, 'a.py'), 'x = 1\n');
   const started = Date.now();
-  assert.match(await lib.syncRefresh(root), /code is current \(3 nodes\); docs are still being read/);
+  const reading = fingerprint => lib.writeStatus(root, { seq: 1, state: 'running', phase: 'docs', fingerprint, messages: [] });
+  reading('older'); // ...is past its code pass, but built its graph before a.py changed
+  assert.match(await lib.syncRefresh(root), /behind the latest changes/);
+  assert.match(await lib.syncRefresh(root, { quiet: true }), /behind/, 'never silent when behind');
+  reading(lib.fingerprint(root).code);
+  assert.match(await lib.syncRefresh(root), /code is current \(3 nodes\)/);
   assert.ok(Date.now() - started < 2000, 'returned without waiting');
   lib.releaseLock(root);
 });
 
-test('a branch switch marks the graph for refresh (R3f)', () => {
+test('a graph question refreshes first when anything changed, and only then (R3f)', async () => {
   const root = gitRepo();
-  assert.equal(lib.followHead(root), false, 'no graph yet: nothing to follow');
-  spawnSync('git', ['-C', root, 'commit', '-q', '--allow-empty', '-m', 'one']);
-  const head = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-  assert.equal(lib.acquireLock(root), true); // so the worker it starts exits at once
-  lib.writeStatus(root, { seq: 1, state: 'done', head, messages: [] });
-  assert.equal(lib.followHead(root), false, 'same commit');
-  spawnSync('git', ['-C', root, 'commit', '-q', '--allow-empty', '-m', 'two']);
-  assert.equal(lib.followHead(root), true);
-  assert.ok(fs.existsSync(lib.dirtyPath(root)));
-  lib.releaseLock(root);
+  fs.mkdirSync(path.join(root, '.abomasus'));
+  let runs = 0;
+  const started = [];
+  const opts = {
+    quiet: true, uvOk: () => true, start: (r, mode) => started.push(mode),
+    run: async () => { runs++; fs.writeFileSync(path.join(root, '.abomasus', 'graph.json'), '{"nodes": [{}]}'); return { code: 0, out: '', timedOut: false }; },
+  };
+  fs.writeFileSync(path.join(root, 'a.py'), 'x = 1\n');
+  assert.equal(await lib.syncRefresh(root, opts), null, 'quiet when current');
+  assert.equal(runs, 1, 'no graph yet: refreshed');
+  assert.deepEqual(started, ['auto'], 'docs never read yet: one background read');
+  await lib.syncRefresh(root, opts);
+  assert.equal(runs, 1, 'nothing changed: no refresh');
+  fs.writeFileSync(path.join(root, 'a.py'), 'x = 22\n'); // an editor save, not Claude
+  await lib.syncRefresh(root, opts);
+  assert.equal(runs, 2);
+  spawnSync('git', ['-C', root, 'add', '.']);
+  spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'one']); // a commit or checkout
+  await lib.syncRefresh(root, opts);
+  assert.equal(runs, 3);
+  assert.equal(fs.existsSync(path.join(root, '.abomasus', '.ruminator.lock')), false, 'lock released');
+
+  // A worker that died while reading docs left 'running' behind: the check clears it.
+  lib.writeStatus(root, { ...lib.readStatus(root), state: 'running', phase: 'docs', fingerprint: 'older' });
+  await lib.syncRefresh(root, opts);
+  const after = lib.readStatus(root);
+  assert.equal(after.state, 'done');
+  assert.equal(after.phase, undefined);
 });
 
 test('doc readings survive a branch switch and reach other worktrees (R3g)', () => {
@@ -191,20 +225,17 @@ test('the same failure or another clean refresh is not repeated (R23, R18)', () 
   fs.rmSync(lib.reportedPath(session), { force: true });
 });
 
-test('audit/review never call a graph current when it is behind (R26)', async () => {
-  const root = tmp();
-  assert.equal(lib.acquireLock(root), true); // a background worker reading docs...
-  lib.writeStatus(root, { seq: 1, state: 'running', phase: 'docs', messages: [] });
+test('a failed refresh is never called current (R26)', async () => {
+  const root = gitRepo();
+  fs.mkdirSync(path.join(root, '.abomasus'));
   fs.writeFileSync(path.join(root, '.abomasus', 'graph.json'), '{"nodes": [{}]}');
-  fs.writeFileSync(lib.dirtyPath(root), '1'); // ...and an edit made since its code pass
-  assert.match(await lib.syncRefresh(root), /behind the latest changes/);
-  lib.releaseLock(root);
 
   // A failed update leaves the old graph.json: usable, but not current.
   const failing = async () => ({ code: 1, out: 'boom: parser crashed', timedOut: false });
-  const line = await lib.syncRefresh(root, { run: failing, uvOk: () => true });
+  const line = await lib.syncRefresh(root, { run: failing, uvOk: () => true, start: () => {} });
   assert.match(line, /refresh failed \(boom: parser crashed\)/);
   assert.doesNotMatch(line, /current/);
   const working = async () => ({ code: 0, out: '', timedOut: false });
-  assert.match(await lib.syncRefresh(root, { run: working, uvOk: () => true }), /code is current \(1 nodes, refreshed just now\)/);
+  assert.match(await lib.syncRefresh(root, { run: working, uvOk: () => true, start: () => {} }), /code is current \(1 nodes, refreshed just now\)/);
+  assert.match(await lib.syncRefresh(root, { run: failing, uvOk: () => true, start: () => {} }), /code is current \(1 nodes\)/, 'nothing changed since');
 });

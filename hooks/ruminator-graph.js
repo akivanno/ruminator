@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Ruminator — graph hook. SessionStart: .gitignore, then refresh .abomasus/ in a detached worker.
-// UserPromptSubmit: refresh after a branch switch; tell Claude once per session what the last refresh produced.
-// PostToolUse on edits: refresh again so the graph follows the session's own changes.
-// `--worker <root>`: the background refresh itself. `--sync`: code refresh for audit/review, prints one line.
+// PreToolUse on a graphify MCP tool: check before use, so the graph matches the files on disk.
+// UserPromptSubmit: tell Claude once per session what the last background refresh produced.
+// `--worker <root> [mode]`: the background refresh itself. `--sync`: the same check for the skills, prints one line.
 'use strict';
 const path = require('path');
 const lib = require('./ruminator-graph-lib');
@@ -34,18 +34,15 @@ function onSessionStart(data) {
   say('SessionStart', lines.join('\n'));
 }
 
-// An edit inside the repo: mark the graph dirty and refresh it now rather than next session.
-function onEdit(data) {
+// Whatever changed the files (Claude, an editor, a stash, a checkout), the graph catches up here.
+async function onGraphTool(data) {
   const root = lib.projectRoot(data.cwd || process.cwd());
-  const input = data.tool_input || {};
-  if (root && lib.markDirtyIfProject(root, input.file_path || input.notebook_path)) lib.startWorker(root);
+  if (root) say('PreToolUse', await lib.syncRefresh(root, { capMs: lib.TOOL_CAP_MS, quiet: true }));
 }
 
 function onPrompt(data) {
   const root = lib.projectRoot(data.cwd || process.cwd());
-  if (!root) return;
-  try { lib.followHead(root); } catch (_) { /* next prompt tries again */ }
-  say('UserPromptSubmit', lib.pendingReport(root, data.session_id));
+  if (root) say('UserPromptSubmit', lib.pendingReport(root, data.session_id));
 }
 
 function main() {
@@ -58,7 +55,7 @@ function main() {
   }
   const w = process.argv.indexOf('--worker');
   if (w !== -1) {
-    lib.worker(path.resolve(process.argv[w + 1])).finally(() => process.exit(0));
+    lib.worker(path.resolve(process.argv[w + 1]), process.argv[w + 2]).finally(() => process.exit(0));
     return;
   }
   let input = '';
@@ -66,15 +63,14 @@ function main() {
   const finish = () => {
     if (done) return;
     done = true;
-    try {
+    // Fail open: a broken graph hook must never block the session.
+    new Promise(resolve => {
       const data = JSON.parse(input.replace(/^﻿/, '') || '{}');
       if (data.hook_event_name === 'SessionStart') onSessionStart(data);
       else if (data.hook_event_name === 'UserPromptSubmit') onPrompt(data);
-      else if (data.hook_event_name === 'PostToolUse') onEdit(data);
-    } catch (e) {
-      // Fail open: a broken graph hook must never block the session.
-    }
-    process.exit(0);
+      else if (data.hook_event_name === 'PreToolUse') return resolve(onGraphTool(data));
+      resolve();
+    }).catch(() => {}).finally(() => process.exit(0));
   };
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', c => { input += c; });

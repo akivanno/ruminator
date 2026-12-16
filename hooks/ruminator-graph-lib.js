@@ -4,6 +4,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 
 const OUT = '.abomasus';
@@ -28,8 +29,8 @@ function readSettings(env = process.env) {
   return { docsModel: 'off', ollamaModel, warning: `Docs model "${raw}" is not claude, ollama or off, so docs were not read.` };
 }
 
-function git(cwd, args) {
-  return spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+function git(cwd, args, timeout = 5000) {
+  return spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 64 * 1024 * 1024 });
 }
 
 // Only git repos get a graph: a session opened in a home folder must not index the whole disk.
@@ -52,9 +53,32 @@ function ensureGitignore(root) {
   return 'added';
 }
 
-function gitHead(root) {
-  const r = git(root, ['rev-parse', 'HEAD']);
-  return r.status === 0 ? r.stdout.trim() : null;
+// graphify 0.9.130's doc, paper, image and office types: the files a doc read looks at.
+const DOC_FILE = /\.(md|mdx|qmd|skill|txt|rst|html?|j2|jinja2?|tpl|pdf|png|jpe?g|gif|webp|svg|docx|xlsx)$/i;
+
+// What the graph must match: HEAD plus every changed or new file with its save time and size.
+// Catches edits by Claude, an editor or a stash, and checkouts, pulls and rebases alike.
+// `docs` covers HEAD and doc files only, so a code edit never starts a doc read. null: git failed.
+function fingerprint(root) {
+  const st = git(root, ['status', '--porcelain', '-z', '--untracked-files=all', '--', '.', ':(exclude)' + OUT], 15000);
+  if (st.status !== 0) return null;
+  const head = git(root, ['rev-parse', 'HEAD']);
+  const code = [head.status === 0 ? head.stdout.trim() : 'no commit'];
+  const docs = [code[0]];
+  const entries = st.stdout.split('\0');
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (!entry) continue;
+    const file = entry.slice(3);
+    if (/[RC]/.test(entry.slice(0, 2))) i++; // a rename or copy is followed by its old path
+    let stat = null;
+    try { stat = fs.statSync(path.join(root, file)); } catch (_) { /* deleted */ }
+    const line = entry.slice(0, 3) + file + (stat ? ' ' + stat.mtimeMs + ' ' + stat.size : ' gone');
+    code.push(line);
+    if (DOC_FILE.test(file)) docs.push(line);
+  }
+  const hash = lines => crypto.createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16);
+  return { code: hash(code), docs: hash(docs) };
 }
 
 // Doc readings for the whole repo, kept in the git folder that all worktrees share. graphify
@@ -115,17 +139,6 @@ function acquireLock(root, now = Date.now()) {
 
 function releaseLock(root) {
   try { fs.unlinkSync(lockPath(root)); } catch (_) { /* already gone */ }
-}
-
-function dirtyPath(root) { return path.join(root, OUT, '.ruminator-dirty'); }
-
-// PostToolUse on an edit: only files inside a repo that already has a graph count.
-function markDirtyIfProject(root, filePath) {
-  if (!filePath || !fs.existsSync(path.join(root, OUT))) return false;
-  const rel = path.relative(root, path.resolve(root, filePath));
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep)[0] === OUT) return false;
-  fs.writeFileSync(dirtyPath(root), String(Date.now()));
-  return true;
 }
 
 function statusPath(root) { return path.join(root, OUT, '.ruminator-status.json'); }
@@ -196,8 +209,8 @@ async function ollamaHasModel(model, env = process.env) {
   }
 }
 
-async function refreshOnce(root, messages, onPhase = () => {}) {
-  onPhase('code');
+// current: graph.json now shows the code on disk. damaged: it had to be rebuilt.
+async function refreshCode(root, messages) {
   // graphify's incremental update skips a damaged graph.json (`--force` too); without the file it rebuilds.
   const damaged = graphNodes(root) === false;
   if (damaged) {
@@ -209,7 +222,10 @@ async function refreshOnce(root, messages, onPhase = () => {}) {
     messages.push(update.timedOut ? 'Refreshing the code graph took over 10 minutes and was stopped.'
       : 'Refreshing the code graph failed: ' + lastLine(update.out));
   }
+  return { current: update.code === 0 && typeof graphNodes(root) === 'number', damaged };
+}
 
+async function readDocs(root, messages, onStart, damaged) {
   const settings = readSettings();
   if (settings.warning) messages.push(settings.warning);
   let backend = null;
@@ -223,7 +239,7 @@ async function refreshOnce(root, messages, onPhase = () => {}) {
     else { backend = 'ollama'; extraEnv = { OLLAMA_MODEL: settings.ollamaModel, OLLAMA_API_KEY: process.env.OLLAMA_API_KEY || 'local' }; }
   }
   if (backend) {
-    onPhase('docs');
+    onStart();
     // Incremental: only new or changed docs reach the model. After a damaged graph the cache
     // brings back only part of the doc nodes, so that one run re-reads every doc.
     const local = path.join(root, OUT, 'cache', 'semantic');
@@ -238,24 +254,41 @@ async function refreshOnce(root, messages, onPhase = () => {}) {
   }
 }
 
-async function worker(root) {
+// mode: 'full' (session start: read docs too, retrying a doc read that failed or stopped),
+// 'auto' (docs only when a doc or HEAD changed since the last read), 'code' (never docs).
+async function worker(root, mode = 'full') {
   if (!acquireLock(root)) return;
   const prev = readStatus(root) || {};
-  const status = { seq: (prev.seq || 0) + 1, state: 'running', started: Date.now(), messages: [] };
+  const status = {
+    seq: (prev.seq || 0) + 1, state: 'running', started: Date.now(), messages: [],
+    fingerprint: prev.fingerprint, docsFingerprint: prev.docsFingerprint,
+  };
+  const save = phase => writeStatus(root, { ...status, phase });
   try {
-    writeStatus(root, status);
+    save('code');
     if (spawnSync('uvx', ['--version'], { windowsHide: true, timeout: 15000 }).status !== 0) {
       status.messages.push('uv is not installed, so the project graph was not built.');
       status.state = 'failed';
       return;
     }
-    // Edits made while a pass runs mark the graph dirty again; go round until it is clean.
+    // Files that change while a pass runs: go round again, up to MAX_PASSES.
     for (let pass = 0; pass < MAX_PASSES; pass++) {
-      try { fs.unlinkSync(dirtyPath(root)); } catch (_) { /* not dirty */ }
+      const fp = fingerprint(root) || {};
       status.messages = [];
-      status.head = gitHead(root);
-      await refreshOnce(root, status.messages, phase => writeStatus(root, { ...status, phase }));
-      if (!fs.existsSync(dirtyPath(root))) break;
+      save('code');
+      // A graph question may have refreshed the code already; then only the docs are due.
+      const code = fp.code && fp.code === status.fingerprint && typeof graphNodes(root) === 'number'
+        ? { current: true, damaged: false } : await refreshCode(root, status.messages);
+      // Recorded only for a good refresh, so a graph question after a failed one tries again.
+      status.fingerprint = code.current ? fp.code : undefined;
+      const docsDue = mode === 'full' || (mode === 'auto' && (!fp.docs || fp.docs !== status.docsFingerprint));
+      if (docsDue) {
+        await readDocs(root, status.messages, () => save('docs'), code.damaged);
+        status.docsFingerprint = fp.docs;
+      }
+      mode = mode === 'code' ? 'code' : 'auto';
+      const now = fingerprint(root) || {};
+      if (now.code === fp.code && now.docs === fp.docs) break;
     }
     const nodes = graphNodes(root);
     status.nodes = typeof nodes === 'number' ? nodes : 0;
@@ -267,8 +300,6 @@ async function worker(root) {
     status.finished = Date.now();
     try { writeStatus(root, status); } catch (_) { /* nothing more to do */ }
     releaseLock(root);
-    // An edit landed after the last pass but before the lock was released: its worker found the lock taken.
-    if (status.state === 'done' && fs.existsSync(dirtyPath(root))) startWorker(root);
   }
 }
 
@@ -293,63 +324,72 @@ function reportedPath(sessionId) {
 }
 
 const SYNC_CAP_MS = 90 * 1000;
+const TOOL_CAP_MS = 20 * 1000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const uvInstalled = () => spawnSync('uvx', ['--version'], { windowsHide: true, timeout: 15000 }).status === 0;
 
-// For /ruminator:audit and /ruminator:review: make the code graph current before the report starts.
-// Waits for a running worker's code pass, never for its doc reading. Returns one line for Claude.
-// `run` and `uvOk` are swappable for tests.
-async function syncRefresh(root, { run = runGraphify, uvOk = () => spawnSync('uvx', ['--version'], { windowsHide: true, timeout: 15000 }).status === 0 } = {}) {
+// Check before use: makes the code graph match the files on disk before Claude reads it.
+// Runs before every graphify MCP tool call (quiet: says nothing when the graph is current) and
+// before audit, review and requirements (90 s cap, always one line). Never waits for doc reading.
+// Returns one line for Claude, or null. `run`, `uvOk` and `start` are swappable for tests.
+async function syncRefresh(root, { capMs = SYNC_CAP_MS, quiet = false, run = runGraphify, uvOk = uvInstalled, start = startWorker } = {}) {
   if (!root) return 'Ruminator graph: none (not a git repo). Use Grep and Read.';
-  const deadline = Date.now() + SYNC_CAP_MS;
+  const deadline = Date.now() + capMs;
+  const current = nodes => quiet ? null : `Ruminator graph: code is current (${nodes} nodes).`;
+  let fp = fingerprint(root);
+  let wantDocs = false;
+  const before = readStatus(root) || {};
+  // Nothing changed since the last good refresh: no lock, no graphify run.
+  if (fp && fp.code === before.fingerprint && typeof graphNodes(root) === 'number') {
+    if (fp.docs !== before.docsFingerprint && before.state !== 'running') start(root, 'auto');
+    return current(graphNodes(root));
+  }
   while (!acquireLock(root)) {
     const status = readStatus(root) || {};
     if (status.phase === 'docs') {
-      // The worker's code pass is done, but edits or a branch switch since then wait until its doc read ends.
-      const behind = fs.existsSync(dirtyPath(root)) || (status.head && gitHead(root) !== status.head);
-      if (behind) {
-        fs.writeFileSync(dirtyPath(root), String(Date.now())); // the worker refreshes again when its doc read ends
-        return 'Ruminator graph: behind the latest changes (a background doc read holds it and it refreshes when that ends). Treat its answers as possibly out of date: confirm callers with Grep.';
+      // The worker's code pass is done. It refreshes again when its doc read ends if files changed since.
+      if (fp && fp.code === status.fingerprint) {
+        return quiet ? null : `Ruminator graph: code is current (${graphNodes(root) || 0} nodes); docs are still being read in the background, so doc nodes may lag.`;
       }
-      return `Ruminator graph: code is current (${graphNodes(root) || 0} nodes); docs are still being read in the background, so doc nodes may lag.`;
+      return 'Ruminator graph: behind the latest changes (a background doc read holds it and it refreshes when that ends). Treat its answers as possibly out of date: confirm callers with Grep.';
     }
-    if (Date.now() > deadline) return 'Ruminator graph: a background refresh is still running; the graph may miss the newest changes.';
-    await sleep(1000);
+    if (Date.now() > deadline) return 'Ruminator graph: a background refresh is still running; the graph may miss the newest changes. Confirm with Grep.';
+    await sleep(500);
   }
   try {
+    const status = readStatus(root) || {};
+    fp = fingerprint(root);
+    // A worker finished while we waited.
+    if (fp && fp.code === status.fingerprint && typeof graphNodes(root) === 'number') return current(graphNodes(root));
     if (!uvOk()) return 'Ruminator graph: none (uv is not installed). Use Grep and Read.';
-    try { fs.unlinkSync(dirtyPath(root)); } catch (_) { /* not dirty */ }
     if (graphNodes(root) === false) fs.unlinkSync(path.join(root, OUT, 'graph.json'));
     const update = await run(root, ['update', '.'], Math.max(deadline - Date.now(), 10000));
     const nodes = graphNodes(root);
     if (update.timedOut) {
       releaseLock(root);
-      startWorker(root);
-      return 'Ruminator graph: refreshing takes longer than 90 s here; it continues in the background, and the graph may miss the newest changes.';
+      start(root, 'code');
+      return `Ruminator graph: refreshing takes longer than ${Math.round(capMs / 1000)} s here; it continues in the background, and the graph may miss the newest changes. Confirm with Grep.`;
     }
     if (typeof nodes !== 'number') return 'Ruminator graph: none (refresh failed: ' + lastLine(update.out) + '). Use Grep and Read.';
     // An older graph.json survives a failed update: usable, but not current.
     if (update.code !== 0) return 'Ruminator graph: refresh failed (' + lastLine(update.out) + '), so it shows the code as of an earlier refresh. Treat its answers as possibly out of date: confirm callers with Grep.';
-    return `Ruminator graph: code is current (${nodes} nodes, refreshed just now).`;
+    // We hold the lock, so no worker runs: a 'running' status is left by one that died (sleep, crash).
+    const { phase, ...last } = readStatus(root) || {};
+    const ended = !last.state || last.state === 'running' ? { state: 'done', nodes } : {};
+    writeStatus(root, { seq: 0, messages: [], ...last, ...ended, fingerprint: fp && fp.code });
+    wantDocs = !!fp && fp.docs !== status.docsFingerprint;
+    return quiet ? null : `Ruminator graph: code is current (${nodes} nodes, refreshed just now).`;
   } finally {
     releaseLock(root);
+    if (wantDocs) start(root, 'auto');
   }
 }
 
 // Detached, so it outlives the hook. The lock makes extra starts free: a second worker exits at once.
-function startWorker(root) {
-  spawn(process.execPath, [path.join(__dirname, 'ruminator-graph.js'), '--worker', root], {
+function startWorker(root, mode = 'full') {
+  spawn(process.execPath, [path.join(__dirname, 'ruminator-graph.js'), '--worker', root, mode], {
     detached: true, stdio: 'ignore', windowsHide: true,
   }).unref();
-}
-
-// Each prompt: a branch switch or pull since the last refresh (from Claude or the user's terminal)
-// leaves the graph showing old code. Same handling as an edit.
-function followHead(root) {
-  const status = readStatus(root);
-  if (!status || !status.head || gitHead(root) === status.head) return false;
-  fs.writeFileSync(dirtyPath(root), String(Date.now()));
-  startWorker(root);
-  return true;
 }
 
 // At session start: runs that finished before this session are not news to it.
@@ -412,12 +452,12 @@ function nudgesSpent(root, data) {
 }
 
 const MCP = 'mcp__plugin_ruminator_graphify__';
-const FRESH_HINT = `Ruminator: this project has a knowledge graph (${OUT}/graph.json), refreshed at the start of each session and whenever it falls behind your edits. ` +
+const FRESH_HINT = `Ruminator: this project has a knowledge graph (${OUT}/graph.json), checked against the files on disk before every graph question and refreshed when they differ. ` +
   `The graphify MCP tools (${MCP}*) find where things live and what connects to them in far fewer tokens than grep or reading whole files: ` +
   'query_graph (a question), get_neighbors and get_node (one symbol and what calls or uses it), affected (what a change would reach), ' +
   'shortest_path (how A reaches B). Grep and Read stay right for exact text and for the lines the graph points to.';
-const STALE_HINT = 'Ruminator: the project graph is behind the latest edits; a refresh has just started in the background (a few seconds for code). ' +
-  `query_graph (${MCP}query_graph) still helps with orientation; searching or reading directly is fine.`;
+const STALE_HINT = 'Ruminator: the project graph is behind the latest edits; it catches up by itself before your next graph question. ' +
+  `query_graph (${MCP}query_graph) and the other graph tools are safe to use; searching or reading directly is fine too.`;
 
 // graphify's text tells Claude to run the graphify CLI, which in Claude's shell is missing or looks in
 // graphify-out/. Keep its call-specific part (matching nodes), restate the rest for the MCP tools.
@@ -435,7 +475,7 @@ function rewriteHint(text) {
 }
 
 module.exports = {
-  guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, markDirtyIfProject, dirtyPath, syncRefresh, followHead, copyMissing, docStore, NUDGE_CAP,
+  guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, syncRefresh, fingerprint, copyMissing, docStore, NUDGE_CAP, TOOL_CAP_MS,
   OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, acquireLock, releaseLock,
   readStatus, writeStatus, graphNodes, worker, leftovers, markSeen, pendingReport, reportedPath, STALE_LOCK_MS,
 };

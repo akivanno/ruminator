@@ -55,23 +55,21 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "mcp__plugin_ruminator_graphify__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"/*'*/require(path.join(process.env.CLAUDE_PLUGIN_ROOT.split(path.win32.sep).join(path.posix.sep),process.argv[1]))/*'*/\" hooks/ruminator-graph.js",
+            "timeout": 40
+          }
+        ]
+      },
+      {
         "matcher": "Bash|PowerShell|Grep|Read|Glob",
         "hooks": [
           {
             "type": "command",
             "command": "node -e \"/*'*/require(path.join(process.env.CLAUDE_PLUGIN_ROOT.split(path.win32.sep).join(path.posix.sep),process.argv[1]))/*'*/\" hooks/ruminator-guard.js",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node -e \"/*'*/require(path.join(process.env.CLAUDE_PLUGIN_ROOT.split(path.win32.sep).join(path.posix.sep),process.argv[1]))/*'*/\" hooks/ruminator-graph.js",
             "timeout": 10
           }
         ]

@@ -21,8 +21,6 @@ function handle(raw) {
   if (r.status !== 0 || !r.stdout.trim()) return;
   const out = JSON.parse(r.stdout.trim().split(/\r?\n/).pop());
   const spec = out.hookSpecificOutput || {};
-  // graphify calls the graph stale when a file changed after the last build: refresh it now, not next session.
-  if (lib.isStaleHint(String(spec.additionalContext || ''))) lib.startWorker(root);
   for (const key of ['additionalContext', 'permissionDecisionReason']) {
     if (typeof spec[key] === 'string') spec[key] = lib.rewriteHint(spec[key]);
   }
