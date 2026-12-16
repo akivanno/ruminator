@@ -13,7 +13,7 @@ const READ = 'graphify: this project has a knowledge graph at .abomasus/graph.js
 const STALE = 'graphify-out/graph.json exists but may be STALE (pending changes since the last build). Prefer `graphify query "<question>"` for orientation once the graph is current; run `graphify update` to refresh it. Searching directly is fine.';
 const QUERY_HINT = 'graphify: this project has a knowledge graph.\nStart with: `graphify query "cart total"`\nWhat the graph already has for this call:\n- total() (web/math.js L2)';
 
-test('hints point at the MCP tools and keep the call-specific nodes', () => {
+test('hints point at the MCP tools and keep the call-specific nodes (R27)', () => {
   for (const text of [SEARCH, READ, STALE, QUERY_HINT]) {
     const out = lib.rewriteHint(text);
     assert.doesNotMatch(out, /`graphify /, 'no graphify CLI advice left');
@@ -29,7 +29,7 @@ test('hints point at the MCP tools and keep the call-specific nodes', () => {
   assert.equal(lib.isStaleHint(SEARCH), false, 'a node named "stale" further down is not a stale graph');
 });
 
-test('which calls get a hint', () => {
+test('which calls get a hint (R4)', () => {
   const pre = (tool_name, tool_input = {}) => lib.guardKind({ hook_event_name: 'PreToolUse', tool_name, tool_input });
   assert.equal(pre('Grep'), 'search');
   assert.equal(pre('Read'), 'read');
@@ -49,7 +49,7 @@ test('which calls get a hint', () => {
   assert.equal(lib.guardKind({ hook_event_name: 'SessionStart', source: 'startup' }), null);
 });
 
-test('skip graphify once the agent has had its hints', () => {
+test('skip graphify once the agent has had its hints (R4)', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruminator-guard-'));
   const dir = path.join(root, '.abomasus', 'cache', 'hook_sessions');
   fs.mkdirSync(dir, { recursive: true });

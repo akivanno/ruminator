@@ -18,7 +18,7 @@ Active for the whole session until the user says "stop ruminator" or "normal mod
 
 ## Before you write
 
-Read the task and the code it touches. List every place your change must reach: callers, tests, fixtures, config, exports. Check what your change could break for users: data it would destroy or expose, callers that stop working. That is scope. Extra features are not.
+Read the task and the code it touches. List every place your change must reach: callers, tests, fixtures, config, exports. Check what your change could break for users: data it would destroy or expose, callers that stop working. That is scope. Extra features are not. When the project has a graph (`.abomasus/`), ask it first for callers and dependents (`affected`, `get_neighbors` in the graphify MCP tools), then confirm with Grep: the graph misses dynamic calls.
 
 ## The smallest complete change
 
@@ -40,6 +40,7 @@ Take the first option that fully works:
 - Between options of equal size, take the one that is correct on edge cases.
 - Lazy code without its check is unfinished: new non-trivial logic (a branch, a loop, a parser, money or security, or a whole new script or app) leaves one small test or an assert-based self-check. Trivial changes need none.
 - A shortcut with a known limit gets a code comment in this form: `shortcut: <the limit>, <when to upgrade>`.
+- Working on a numbered requirement (`R12`, `REQ-12`, from the repo's requirement docs or the user)? Put its ID in the test name or a comment on the test, following the repo's test style, and in the commit message: "Follow branch switches (R3f)". Never invent an ID, and keep IDs out of production code comments.
 
 Never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for.
 

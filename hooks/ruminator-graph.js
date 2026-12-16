@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Ruminator — graph hook. SessionStart: .gitignore, then refresh .abomasus/ in a detached worker.
-// UserPromptSubmit: tell Claude once per session what the last refresh produced.
+// UserPromptSubmit: refresh after a branch switch; tell Claude once per session what the last refresh produced.
 // PostToolUse on edits: refresh again so the graph follows the session's own changes.
-// `--worker <root>`: the background refresh itself.
+// `--worker <root>`: the background refresh itself. `--sync`: code refresh for audit/review, prints one line.
 'use strict';
 const path = require('path');
 const lib = require('./ruminator-graph-lib');
@@ -43,11 +43,19 @@ function onEdit(data) {
 
 function onPrompt(data) {
   const root = lib.projectRoot(data.cwd || process.cwd());
-  if (root) say('UserPromptSubmit', lib.pendingReport(root, data.session_id));
+  if (!root) return;
+  try { lib.followHead(root); } catch (_) { /* next prompt tries again */ }
+  say('UserPromptSubmit', lib.pendingReport(root, data.session_id));
 }
 
 function main() {
   if (process.env.RUMINATOR_CHILD) process.exit(0);
+  if (process.argv.includes('--sync')) {
+    lib.syncRefresh(lib.projectRoot(process.cwd()))
+      .then(line => process.stdout.write(line + '\n'), e => process.stdout.write('Ruminator graph: refresh failed (' + e.message + '). Use Grep and Read.\n'))
+      .finally(() => process.exit(0));
+    return;
+  }
   const w = process.argv.indexOf('--worker');
   if (w !== -1) {
     lib.worker(path.resolve(process.argv[w + 1])).finally(() => process.exit(0));

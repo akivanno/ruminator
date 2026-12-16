@@ -6,12 +6,30 @@ description: >
   split. Ranked, each finding explained in plain English. One-shot report,
   changes nothing. Use for "audit this codebase", "review the whole repo",
   "find bloat", "what can I delete", /ruminator:audit.
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/hooks/ruminator-graph.js" --sync)
 ---
 
 Audit the whole repo like the senior developer who just inherited it and
 will be paged when it breaks. Order of importance: correct, safe, holds under
 load, tested, fast, lean. Lean still matters: every extra line must be read,
 tested and fixed later. This is a report the user asked for, so give it in full.
+
+## 0. Graph
+
+!`node "${CLAUDE_PLUGIN_ROOT}/hooks/ruminator-graph.js" --sync`
+
+When the line above says the code is current, map the repo with the graphify
+MCP tools (`mcp__plugin_ruminator_graphify__*`) before reading files:
+- `graph_stats` and `god_nodes`: how big the repo is and its most connected
+  parts. A mistake there reaches the most code, so go deep there first.
+- `get_community`: the areas the graph groups the code into. Name the areas
+  you did not read under `Not checked:`.
+- `affected` and `get_neighbors` on a function: who calls, imports or tests it.
+- `import_cycles`: files that import each other in a circle.
+The graph matches calls by name and misses dependency injection, duck typing
+and dynamic calls. Before a finding rests on "nothing else calls this" or
+"every caller does X", confirm it with Grep.
+With no graph, map the repo with Grep and Read as below.
 
 ## 1. Map first
 
@@ -30,7 +48,8 @@ tested and fixed later. This is a report the user asked for, so give it in full.
 ## 2. Look for
 
 1. **Bug:** wrong result, crash, missed edge case (empty, zero, last item,
-   rounding, time zones), callers that disagree with what a function returns,
+   rounding, time zones), callers that disagree with what a function returns
+   (`affected` lists them),
    the same rule applied differently in two places.
 2. **Risk:** security holes (injection, weak randomness, secrets in code,
    missing checks on input from users), data loss (errors swallowed, writes

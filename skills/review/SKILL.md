@@ -6,6 +6,7 @@ description: >
   needed. Reads the connected code, not only the diff. Each finding is
   explained in plain English. Use for "review this", "code review", "review
   the last commit", "review my PR", "is this over-engineered", /ruminator:review.
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/hooks/ruminator-graph.js" --sync)
 ---
 
 Review a change like the senior developer who will be paged when it breaks.
@@ -13,16 +14,44 @@ Order of importance: correct, safe, holds under load, tested, fast, lean.
 Lean still matters: every extra line must be read, tested and fixed later.
 This is a report the user asked for, so give it in full.
 
+## 0. Graph
+
+!`node "${CLAUDE_PLUGIN_ROOT}/hooks/ruminator-graph.js" --sync`
+
+When the line above says the code is current, use the graphify MCP tools
+(`mcp__plugin_ruminator_graphify__*`) for every function the change touches:
+`affected` for who calls, imports or tests it, `get_neighbors` for what it
+calls. The graph shows the files on disk: for a branch or PR that is not
+checked out, use it for the code around the change, not the change itself.
+The graph matches calls by name and misses dependency injection, duck typing
+and dynamic calls. Before a finding rests on "nothing else calls this" or
+"every caller does X", confirm it with Grep.
+With no graph, grep every caller as below.
+
 ## 1. Understand first
 
 - Review what the user names: uncommitted or staged changes, a branch, a PR
-  link, or files. Nothing named: the uncommitted changes, or the last commit
-  if there are none.
+  link, or files. Nothing named: the uncommitted changes. If there are none
+  and you are on a feature branch, the whole branch since it left the default
+  branch (`git diff origin/<default>...HEAD`; find the default branch with
+  `git symbolic-ref refs/remotes/origin/HEAD`, else `main` or `master`).
+  Otherwise the last commit. Say in the first line which of these you reviewed.
+- A branch that is not checked out: review it in place with
+  `git diff origin/<default>...origin/<branch>` and `git show`, without
+  switching to it.
 - Read the diff, then the code it touches: callers of every changed function,
   the functions it calls, the tests, the README.
 - Trace the real flow: where data comes in, what is stored, what goes out.
 - A change can break code it does not touch. When a signature, return value
-  or behavior changes, grep every caller.
+  or behavior changes, list every caller (`affected`, then Grep).
+- Requirements: if the repo has requirement docs (files named
+  `REQUIREMENTS*`, `SPEC*`, `PRD*`, anything in `docs/requirements/`, `adr/`
+  or `adrs/`, and any doc with at least 3 lines that start with an ID such as
+  `R12`, `R3a`, `REQ-12`, `FR-3`, `US-4`), find the requirements this change
+  touches. Sure: their ID is in the diff, in a test the change touches, or in
+  the branch's commit messages. Likely: the change does what the requirement
+  describes. Read their exact text and check the change against every
+  condition in it.
 - Find the expected load in the repo (README, deploy config): one person
   running a script, or many users and processes at once. Judge scale against
   that, and say which load you assumed.
@@ -31,7 +60,8 @@ This is a report the user asked for, so give it in full.
 
 1. **Bug:** wrong result, crash, missed edge case (empty, zero, last item,
    rounding, time zones), a caller broken by the change, a fix applied in one
-   caller while the shared function stays broken. At every limit, try the
+   caller while the shared function stays broken, a requirement the change
+   breaks or meets only in part (quote the condition it misses). At every limit, try the
    values just below and just above it, and check each result against the
    rule the code itself follows, not only against the ticket's examples.
 2. **Risk:** security holes (injection, weak randomness, secrets, missing
@@ -73,7 +103,9 @@ This is a report the user asked for, so give it in full.
 Very simple English: short sentences, everyday words. Explain a technical
 term the first time you use it. The reader may never have seen this code.
 
-Start with `What this change does:` in two or three sentences.
+Start with `What this change does:` in two or three sentences. When the repo
+has requirement docs, add one line `Requirements touched:` with the IDs,
+marked sure or likely, or `none`.
 
 Then the findings in three groups, skip empty groups:
 - **Must fix:** bug, security, data loss, breaks at the expected load.

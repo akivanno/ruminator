@@ -20,7 +20,11 @@ earlier portions under the MIT License (see LICENSES/graphify-MIT.txt).
 
 Ruminator runs graphify as the "graphifyy" package, which is downloaded from
 PyPI at runtime and is not included here. Ruminator includes configuration and
-text adapted from graphify; each such file says that Ruminator modified it.
+text adapted from graphify and modified by Ruminator:
+  - hooks/ruminator-guard.js, which says so at its top;
+  - the hook settings in hooks/hooks.json and the graphify MCP server settings
+    in .claude-plugin/plugin.json. These are JSON files, which cannot hold a
+    comment, so this notice states it for them.
 
 graphify's NOTICE file reads:
 
