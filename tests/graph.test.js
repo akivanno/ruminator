@@ -118,3 +118,16 @@ test('leftovers: old ponytail plugin, graphify skill and CLAUDE.md section', () 
   fs.writeFileSync(path.join(dir, 'CLAUDE.md'), '# notes\n\n# graphify\n- rules');
   assert.equal(lib.leftovers(dir).length, 3);
 });
+
+test('edits mark the graph dirty only inside a repo that has one', () => {
+  const root = tmp();
+  assert.equal(lib.markDirtyIfProject(root, path.join(root, 'a.py')), false, 'no graph yet: the session start builds it');
+  fs.mkdirSync(path.join(root, '.abomasus'));
+  assert.equal(lib.markDirtyIfProject(root, path.join(os.tmpdir(), 'elsewhere.py')), false);
+  assert.equal(lib.markDirtyIfProject(root, path.join(root, '.abomasus', 'graph.json')), false);
+  assert.equal(lib.markDirtyIfProject(root, undefined), false);
+  assert.equal(fs.existsSync(lib.dirtyPath(root)), false);
+  assert.equal(lib.markDirtyIfProject(root, path.join(root, 'src', 'a.py')), true);
+  assert.equal(lib.markDirtyIfProject(root, 'src/b.py'), true, 'relative paths resolve against the repo');
+  assert.equal(fs.existsSync(lib.dirtyPath(root)), true);
+});

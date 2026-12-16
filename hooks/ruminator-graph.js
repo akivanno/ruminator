@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Ruminator — graph hook. SessionStart: .gitignore, then refresh .abomasus/ in a detached worker.
 // UserPromptSubmit: tell Claude once per session what the last refresh produced.
+// PostToolUse on edits: refresh again so the graph follows the session's own changes.
 // `--worker <root>`: the background refresh itself.
 'use strict';
 const path = require('path');
-const { spawn } = require('child_process');
 const lib = require('./ruminator-graph-lib');
 const { getClaudeDir } = require('./ruminator-config');
 
@@ -14,7 +14,8 @@ function say(event, text) {
 
 function onSessionStart(data) {
   const lines = [];
-  const old = lib.leftovers(getClaudeDir());
+  // After compaction Claude has forgotten it already told the user; don't make it say so again.
+  const old = data.source === 'compact' ? [] : lib.leftovers(getClaudeDir());
   if (old.length) {
     lines.push(`Ruminator: this machine also has ${old.join(', ')}. Ruminator replaces them; running both duplicates hooks and builds a second graph. Tell the user once, in one line, that they can remove them.`);
   }
@@ -28,12 +29,16 @@ function onSessionStart(data) {
       lines.push(`Ruminator could not update .gitignore: ${e.message}`);
     }
     try { lib.markSeen(root, data.session_id); } catch (_) { /* report may repeat once */ }
-    const child = spawn(process.execPath, [path.join(__dirname, 'ruminator-graph.js'), '--worker', root], {
-      detached: true, stdio: 'ignore', windowsHide: true,
-    });
-    child.unref();
+    lib.startWorker(root);
   }
   say('SessionStart', lines.join('\n'));
+}
+
+// An edit inside the repo: mark the graph dirty and refresh it now rather than next session.
+function onEdit(data) {
+  const root = lib.projectRoot(data.cwd || process.cwd());
+  const input = data.tool_input || {};
+  if (root && lib.markDirtyIfProject(root, input.file_path || input.notebook_path)) lib.startWorker(root);
 }
 
 function onPrompt(data) {
@@ -57,6 +62,7 @@ function main() {
       const data = JSON.parse(input.replace(/^﻿/, '') || '{}');
       if (data.hook_event_name === 'SessionStart') onSessionStart(data);
       else if (data.hook_event_name === 'UserPromptSubmit') onPrompt(data);
+      else if (data.hook_event_name === 'PostToolUse') onEdit(data);
     } catch (e) {
       // Fail open: a broken graph hook must never block the session.
     }

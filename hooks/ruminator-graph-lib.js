@@ -11,7 +11,8 @@ const OUT = '.abomasus';
 const GRAPHIFY = ['--from', 'graphifyy[sql,mcp,ollama]==0.9.130', 'graphify'];
 const UPDATE_CAP_MS = 10 * 60 * 1000;
 const EXTRACT_CAP_MS = 20 * 60 * 1000;
-const STALE_LOCK_MS = UPDATE_CAP_MS + EXTRACT_CAP_MS + 5 * 60 * 1000;
+const MAX_PASSES = 3;
+const STALE_LOCK_MS = MAX_PASSES * (UPDATE_CAP_MS + EXTRACT_CAP_MS) + 5 * 60 * 1000;
 const DOC_MODELS = ['claude', 'ollama', 'off'];
 
 function graphifyEnv(extra = {}) {
@@ -79,6 +80,17 @@ function acquireLock(root, now = Date.now()) {
 
 function releaseLock(root) {
   try { fs.unlinkSync(lockPath(root)); } catch (_) { /* already gone */ }
+}
+
+function dirtyPath(root) { return path.join(root, OUT, '.ruminator-dirty'); }
+
+// PostToolUse on an edit: only files inside a repo that already has a graph count.
+function markDirtyIfProject(root, filePath) {
+  if (!filePath || !fs.existsSync(path.join(root, OUT))) return false;
+  const rel = path.relative(root, path.resolve(root, filePath));
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep)[0] === OUT) return false;
+  fs.writeFileSync(dirtyPath(root), String(Date.now()));
+  return true;
 }
 
 function statusPath(root) { return path.join(root, OUT, '.ruminator-status.json'); }
@@ -149,6 +161,42 @@ async function ollamaHasModel(model, env = process.env) {
   }
 }
 
+async function refreshOnce(root, messages) {
+  // graphify's incremental update skips a damaged graph.json (`--force` too); without the file it rebuilds.
+  const damaged = graphNodes(root) === false;
+  if (damaged) {
+    fs.unlinkSync(path.join(root, OUT, 'graph.json'));
+    messages.push('The project graph was damaged and has been rebuilt.');
+  }
+  const update = await runGraphify(root, ['update', '.'], UPDATE_CAP_MS);
+  if (update.code !== 0) {
+    messages.push(update.timedOut ? 'Refreshing the code graph took over 10 minutes and was stopped.'
+      : 'Refreshing the code graph failed: ' + lastLine(update.out));
+  }
+
+  const settings = readSettings();
+  if (settings.warning) messages.push(settings.warning);
+  let backend = null;
+  let extraEnv = {};
+  if (settings.docsModel === 'claude') {
+    if (claudeAvailable()) { backend = 'claude-cli'; extraEnv = { GRAPHIFY_CLAUDE_CLI_MODEL: 'haiku' }; }
+    else messages.push('Docs were not read: the claude command was not found.');
+  } else if (settings.docsModel === 'ollama') {
+    const problem = await ollamaHasModel(settings.ollamaModel);
+    if (problem) messages.push(`Docs were not read: Ollama ${problem}.`);
+    else { backend = 'ollama'; extraEnv = { OLLAMA_MODEL: settings.ollamaModel, OLLAMA_API_KEY: process.env.OLLAMA_API_KEY || 'local' }; }
+  }
+  if (backend) {
+    // Incremental: only new or changed docs reach the model. After a damaged graph the cache
+    // brings back only part of the doc nodes, so that one run re-reads every doc.
+    const extract = await runGraphify(root, ['extract', '.', '--backend', backend, ...(damaged ? ['--force'] : [])], EXTRACT_CAP_MS, extraEnv);
+    if (extract.code !== 0) {
+      messages.push(extract.timedOut ? 'Reading docs took over 20 minutes and was stopped; it resumes next session.'
+        : 'Reading docs failed: ' + lastLine(extract.out));
+    }
+  }
+}
+
 async function worker(root) {
   if (!acquireLock(root)) return;
   const prev = readStatus(root) || {};
@@ -160,38 +208,12 @@ async function worker(root) {
       status.state = 'failed';
       return;
     }
-    // graphify's incremental update skips a damaged graph.json (`--force` too); without the file it rebuilds.
-    const damaged = graphNodes(root) === false;
-    if (damaged) {
-      fs.unlinkSync(path.join(root, OUT, 'graph.json'));
-      status.messages.push('The project graph was damaged and has been rebuilt.');
-    }
-    const update = await runGraphify(root, ['update', '.'], UPDATE_CAP_MS);
-    if (update.code !== 0) {
-      status.messages.push(update.timedOut ? 'Refreshing the code graph took over 10 minutes and was stopped.'
-        : 'Refreshing the code graph failed: ' + lastLine(update.out));
-    }
-
-    const settings = readSettings();
-    if (settings.warning) status.messages.push(settings.warning);
-    let backend = null;
-    let extraEnv = {};
-    if (settings.docsModel === 'claude') {
-      if (claudeAvailable()) { backend = 'claude-cli'; extraEnv = { GRAPHIFY_CLAUDE_CLI_MODEL: 'haiku' }; }
-      else status.messages.push('Docs were not read: the claude command was not found.');
-    } else if (settings.docsModel === 'ollama') {
-      const problem = await ollamaHasModel(settings.ollamaModel);
-      if (problem) status.messages.push(`Docs were not read: Ollama ${problem}.`);
-      else { backend = 'ollama'; extraEnv = { OLLAMA_MODEL: settings.ollamaModel, OLLAMA_API_KEY: process.env.OLLAMA_API_KEY || 'local' }; }
-    }
-    if (backend) {
-      // Incremental: only new or changed docs reach the model. After a damaged graph the cache
-      // brings back only part of the doc nodes, so that one run re-reads every doc.
-      const extract = await runGraphify(root, ['extract', '.', '--backend', backend, ...(damaged ? ['--force'] : [])], EXTRACT_CAP_MS, extraEnv);
-      if (extract.code !== 0) {
-        status.messages.push(extract.timedOut ? 'Reading docs took over 20 minutes and was stopped; it resumes next session.'
-          : 'Reading docs failed: ' + lastLine(extract.out));
-      }
+    // Edits made while a pass runs mark the graph dirty again; go round until it is clean.
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      try { fs.unlinkSync(dirtyPath(root)); } catch (_) { /* not dirty */ }
+      status.messages = [];
+      await refreshOnce(root, status.messages);
+      if (!fs.existsSync(dirtyPath(root))) break;
     }
     const nodes = graphNodes(root);
     status.nodes = typeof nodes === 'number' ? nodes : 0;
@@ -203,6 +225,8 @@ async function worker(root) {
     status.finished = Date.now();
     try { writeStatus(root, status); } catch (_) { /* nothing more to do */ }
     releaseLock(root);
+    // An edit landed after the last pass but before the lock was released: its worker found the lock taken.
+    if (status.state === 'done' && fs.existsSync(dirtyPath(root))) startWorker(root);
   }
 }
 
@@ -224,6 +248,13 @@ function leftovers(claudeDir) {
 
 function reportedPath(sessionId) {
   return path.join(os.tmpdir(), 'ruminator-reported', String(sessionId || 'none').replace(/[^\w.-]/g, '_'));
+}
+
+// Detached, so it outlives the hook. The lock makes extra starts free: a second worker exits at once.
+function startWorker(root) {
+  spawn(process.execPath, [path.join(__dirname, 'ruminator-graph.js'), '--worker', root], {
+    detached: true, stdio: 'ignore', windowsHide: true,
+  }).unref();
 }
 
 // At session start: runs that finished before this session are not news to it.
@@ -249,7 +280,60 @@ function pendingReport(root, sessionId) {
   return [head, ...status.messages].join(' ');
 }
 
+// --- graphify's hint hooks (hook-guard), pointed at the MCP tools -------------------------
+
+// Shell commands only get a hint when they read or search files; git, npm and the rest skip graphify's ~0.4 s.
+const BASH_READS = /(^|[\s;&|(])(grep|egrep|rg|ag|ack|find|cat(?!\s*>)|head|tail|sed|awk|less|more|bat|nl|select-string|get-content)(\s|$)/i;
+
+function guardKind(data) {
+  if (data.hook_event_name === 'SessionStart') return data.source === 'compact' ? 'compact' : null;
+  if (data.hook_event_name !== 'PreToolUse') return null;
+  const tool = data.tool_name;
+  if (tool === 'Grep') return 'search';
+  if (tool === 'Read' || tool === 'Glob') return 'read';
+  if (tool === 'Bash' || tool === 'PowerShell') return BASH_READS.test(String((data.tool_input || {}).command || '')) ? 'search' : null;
+  return null;
+}
+
+// graphify gives each agent at most 5 hints per session (GRAPHIFY_HOOK_NUDGE_CAP) and counts them
+// in a marker; once spent, skip the call entirely. Key mirrors graphify's _nudge_allowed.
+const NUDGE_CAP = 5;
+function nudgesSpent(root, data) {
+  let key = String(data.session_id || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
+  if (!key) return false;
+  if (data.agent_id) key += '-' + require('crypto').createHash('sha256').update(String(data.agent_id)).digest('hex').slice(0, 16);
+  try {
+    return Number(fs.readFileSync(path.join(root, OUT, 'cache', 'hook_sessions', key + '.nudges'), 'utf8').trim()) >= NUDGE_CAP;
+  } catch (_) {
+    return false;
+  }
+}
+
+const MCP = 'mcp__plugin_ruminator_graphify__';
+const FRESH_HINT = `Ruminator: this project has a knowledge graph (${OUT}/graph.json), refreshed at the start of each session and whenever it falls behind your edits. ` +
+  `The graphify MCP tools (${MCP}*) find where things live and what connects to them in far fewer tokens than grep or reading whole files: ` +
+  'query_graph (a question), get_neighbors and get_node (one symbol and what calls or uses it), affected (what a change would reach), ' +
+  'shortest_path (how A reaches B). Grep and Read stay right for exact text and for the lines the graph points to.';
+const STALE_HINT = 'Ruminator: the project graph is behind the latest edits; a refresh has just started in the background (a few seconds for code). ' +
+  `query_graph (${MCP}query_graph) still helps with orientation; searching or reading directly is fine.`;
+
+// graphify's text tells Claude to run the graphify CLI, which in Claude's shell is missing or looks in
+// graphify-out/. Keep its call-specific part (matching nodes), restate the rest for the MCP tools.
+function isStaleHint(text) { return /stale/i.test(text.split('\n')[0]); }
+
+function rewriteHint(text) {
+  const cut = text.search(/\n(Start with:|What the graph already has)/);
+  const head = cut === -1 ? text : text.slice(0, cut);
+  const tail = (cut === -1 ? '' : text.slice(cut))
+    .replace(/`graphify explain "([^"`]*)"`/g, 'get_neighbors with label "$1" (if that matches more than one node, prefix its file: FILE::label)')
+    .replace(/`graphify query "([^"`]*)"`/g, 'query_graph with question "$1"')
+    .replace(/`graphify path "([^"`]*)" "([^"`]*)"`/g, 'shortest_path from "$1" to "$2"')
+    .replace(/`graphify [^`]*`/g, 'the graphify MCP tools');
+  return (isStaleHint(head) ? STALE_HINT : FRESH_HINT) + tail;
+}
+
 module.exports = {
+  guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, markDirtyIfProject, dirtyPath, NUDGE_CAP,
   OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, acquireLock, releaseLock,
   readStatus, writeStatus, graphNodes, worker, leftovers, markSeen, pendingReport, reportedPath, STALE_LOCK_MS,
 };
