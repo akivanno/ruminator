@@ -3,7 +3,7 @@
 How the code graph is built and kept current, with no commands to run.
 
 - R3a Session start, background: `graphify update .` — code + Markdown structure, free, no LLM. Mid-session the graph is checked before use (R3f); there is no edit hook and no dirty flag.
-- R3b Docs: `graphify extract .` with the model from the setting below, incremental (only new or changed docs reach the model). At session start always (so a doc read that failed or was stopped is retried); mid-session in the background only when HEAD or a doc-type file changed since the last read. A code edit never starts a doc read.
+- R3b Docs: `graphify extract .` with the model from the `docsModel` setting (R16), incremental (only new or changed docs reach the model). At session start always (so a doc read that failed or was stopped is retried); mid-session in the background only when HEAD or a doc-type file changed since the last read. A code edit never starts a doc read.
 - R3c Loop guard: the extract process gets `RUMINATOR_CHILD=1`; graphify's `claude -p` children inherit it and every Ruminator hook exits at once when it is set.
 - R3d One worker per repo at a time (lock in `.abomasus/.ruminator.lock`, taken over if its owner died or overran). Wall-clock caps: 10 min for the code refresh, 20 min for docs; the whole process tree is killed at the cap. graphify's `--token-budget` only sizes each batch, so the time cap is what bounds a run's cost; one line to Claude when a refresh's outcome is news: the first in a session, a new or changed failure, and the recovery after one; another clean refresh stays quiet (no line after every edit).
 - R3e Video is out of scope.
