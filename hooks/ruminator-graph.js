@@ -29,6 +29,11 @@ function onSessionStart(data) {
     } catch (e) {
       lines.push(`Ruminator could not update .gitignore: ${e.message}`);
     }
+    try {
+      if (lib.ensureGraphifyrc(root)) lines.push('Ruminator wrote .graphifyrc in this repo so HTML is read as code, for free, instead of by a model. Mention it to the user once; it is meant to be committed.');
+    } catch (e) {
+      lines.push(`Ruminator could not update .graphifyrc: ${e.message}`);
+    }
     try { lib.markSeen(root, data.session_id); } catch (_) { /* report may repeat once */ }
     lib.startWorker(root);
   }

@@ -68,7 +68,29 @@ function ensureGitignore(root) {
 }
 
 // graphify 0.9.130's doc, paper, image and office types: the files a doc read looks at.
-const DOC_FILE = /\.(md|mdx|qmd|skill|txt|rst|html?|j2|jinja2?|tpl|pdf|png|jpe?g|gif|webp|svg|docx|xlsx)$/i;
+// HTML is not one of them here: .graphifyrc makes it code (R41).
+const DOC_FILE = /\.(md|mdx|qmd|skill|txt|rst|j2|jinja2?|tpl|pdf|png|jpe?g|gif|webp|svg|docx|xlsx)$/i;
+
+// graphify has no HTML parser, so only a model reads HTML. Parsed as Vue, its inline scripts'
+// functions, imports and calls land in the graph for free (R41). A line the repo already has wins.
+const RC_LINES = ['language.html=.vue', 'language.htm=.vue'];
+
+// true when .graphifyrc was created or extended.
+function ensureGraphifyrc(root) {
+  const file = path.join(root, '.graphifyrc');
+  let current = '';
+  try { current = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const missing = RC_LINES.filter(line => {
+    // Like graphify: the key is lowercase `language.`, the extension any case.
+    const ext = [...line.slice('language.'.length, line.indexOf('='))].map(c => `[${c}${c.toUpperCase()}]`).join('');
+    return !new RegExp('^\\s*language\\.\\.?' + ext + '\\s*=', 'm').test(current);
+  });
+  if (!missing.length) return false;
+  const eol = current.includes('\r\n') ? '\r\n' : '\n';
+  const lines = current ? missing : ['# Ruminator: read HTML with the Vue parser, so its scripts are in the graph for free.', ...missing];
+  fs.appendFileSync(file, (current && !current.endsWith('\n') ? eol : '') + lines.join(eol) + eol);
+  return true;
+}
 
 // What the graph must match: HEAD plus every changed or new file with its save time and size.
 // Catches edits by Claude, an editor or a stash, and checkouts, pulls and rebases alike.
@@ -556,6 +578,6 @@ function rewriteHint(text) {
 module.exports = {
   guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, syncRefresh, fingerprint, copyMissing, docStore, NUDGE_CAP, TOOL_CAP_MS,
   graphifyKey, sharedKey, shareReadings, READINGS,
-  OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, acquireLock, releaseLock,
+  OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, ensureGraphifyrc, acquireLock, releaseLock,
   readStatus, writeStatus, graphNodes, worker, leftovers, markSeen, pendingReport, reportedPath, STALE_LOCK_MS,
 };

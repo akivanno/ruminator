@@ -286,3 +286,21 @@ test('a doc read on Windows is reused by a Mac checkout of the same doc (R31)', 
   fs.writeFileSync(path.join(mac, 'docs', 'a.md'), '# A\nsays bye\n');
   assert.equal(lib.shareReadings(mac, 'in'), 0, 'a changed doc is read again, not given an old reading');
 });
+
+test('.graphifyrc makes HTML code; a line the repo already has wins (R41)', () => {
+  const fresh = tmp();
+  assert.equal(lib.ensureGraphifyrc(fresh), true);
+  const text = fs.readFileSync(path.join(fresh, '.graphifyrc'), 'utf8');
+  assert.match(text, /^# Ruminator.*\nlanguage\.html=\.vue\nlanguage\.htm=\.vue\n$/);
+  assert.equal(lib.ensureGraphifyrc(fresh), false, 'added once');
+
+  const own = tmp();
+  fs.writeFileSync(path.join(own, '.graphifyrc'), 'query_depth=3\r\nlanguage.HTML = markdown');
+  assert.equal(lib.ensureGraphifyrc(own), true);
+  assert.equal(fs.readFileSync(path.join(own, '.graphifyrc'), 'utf8'), 'query_depth=3\r\nlanguage.HTML = markdown\r\nlanguage.htm=.vue\r\n');
+
+  const typo = tmp(); // graphify ignores a capitalised key, so it is not the repo's setting
+  fs.writeFileSync(path.join(typo, '.graphifyrc'), 'Language.html=markdown\n');
+  lib.ensureGraphifyrc(typo);
+  assert.match(fs.readFileSync(path.join(typo, '.graphifyrc'), 'utf8'), /\nlanguage\.html=\.vue\n/);
+});
