@@ -28,6 +28,8 @@ finds. With no graph, use Grep and Read.
 
 - Check what the user names: a file, a section, or some IDs. Nothing named:
   every requirement doc in the repo.
+- No requirement docs at all: say so in one line and offer
+  `/ruminator:capture` to draft one from the code. Stop there.
 - Requirement docs: files named `REQUIREMENTS*`, `SPEC*`, `PRD*`, anything in
   `docs/requirements/`, `adr/` or `adrs/`, and any doc with at least 3 lines
   that start with an ID such as `R12`, `R3a`, `REQ-12`, `FR-3`, `US-4`.
@@ -77,6 +79,11 @@ Check every requirement's own text, whatever its status:
   define, or two readings that lead to different code.
 - **Duplicate or conflicting:** two requirements that say the same, or that
   cannot both hold. Name both IDs.
+
+Then the doc as a whole, one line under `Requirement quality:` when it is hard
+to find things in: sections by date or version instead of area, IDs out of
+order, requirements mixed with notes or results. Offer `/ruminator:capture`
+to organize it.
 
 Each problem needs the words that cause it and a rewrite: one sentence a test
 can check, keeping the requirement's intent. When the intent itself is
@@ -139,4 +146,4 @@ On a yes:
 - Run them. A failing test means the requirement is not met: report it with
   the failure, and never weaken the test to make it pass.
 - Offer to apply quality rewrites the same way: on a yes, edit only the
-  requirements the user picked.
+  requirements the user picked, with the `ruminator:capture` skill's rules.

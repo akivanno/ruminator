@@ -387,5 +387,36 @@ test('requirement docs and the next free ID are found from the files (R37, R44)'
 
   const plain = gitRepo();
   fs.writeFileSync(path.join(plain, 'SPEC.md'), 'The app must export CSV.\n');
-  assert.deepEqual(lib.requirementDocs(plain), { docs: ['SPEC.md'], numbered: 0, next: null });
+  assert.deepEqual(lib.requirementDocs(plain), { docs: ['SPEC.md'], numbered: 0, ids: [], next: null });
+});
+
+test('a deleted ID or one taken on another branch is never handed out again (R49)', () => {
+  const root = gitRepo();
+  const run = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+  const doc = path.join(root, 'REQUIREMENTS.md');
+  fs.writeFileSync(doc, '- R1 a\n- R2 b\n- R5 c\n');
+  run('add', '.'); run('commit', '-q', '-m', 'reqs');
+  fs.writeFileSync(doc, '- R1 a\n- R2 b\n'); // R5 deleted
+  run('commit', '-qam', 'drop R5');
+  assert.equal(lib.requirementDocs(root).next, 'R6');
+  run('checkout', '-qb', 'feature');
+  fs.writeFileSync(doc, '- R1 a\n- R2 b\n- R9 new on a branch\n');
+  run('commit', '-qam', 'R9');
+  run('checkout', '-q', '-');
+  assert.equal(lib.requirementDocs(root).next, 'R10', 'the other branch took R9');
+  assert.match(lib.requirementsLine(root), /REQUIREMENTS\.md \(2 numbered lines; next free ID R10, never used on any branch\)/);
+});
+
+test('organizing keeps the ID check: same IDs in any order, a doubled ID is named (R53)', () => {
+  const root = gitRepo();
+  const doc = path.join(root, 'REQUIREMENTS.md');
+  const check = () => lib.requirementsLine(root, { withCheck: true }).match(/ID check: .*/)[0];
+  fs.writeFileSync(doc, '# Reqs\n## Billing\n- R2 b\n- R1 a\n## Setup\n- R3a sub\n- R3 c\n');
+  const before = check();
+  assert.match(before, /4 IDs, checksum \w{8}; none used twice/);
+  fs.writeFileSync(doc, '# Reqs\n## Setup\n- R3 c\n  - details stay under it\n- R3a sub\n## Billing\n- R1 a\n- R2 b\n## Notes\nMeasured fast.\n');
+  assert.equal(check(), before, 'moved, not changed');
+  fs.writeFileSync(doc, '# Reqs\n- R1 a\n- R2 b\n- R2 copy\n- R3 c\n');
+  assert.match(check(), /used twice: R2\./);
+  assert.doesNotMatch(lib.requirementsLine(root), /ID check/, 'session start stays short');
 });
