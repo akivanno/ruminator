@@ -304,3 +304,60 @@ test('.graphifyrc makes HTML code; a line the repo already has wins (R41)', () =
   lib.ensureGraphifyrc(typo);
   assert.match(fs.readFileSync(path.join(typo, '.graphifyrc'), 'utf8'), /\nlanguage\.html=\.vue\n/);
 });
+
+test('images: only design and doc folders are read; the block goes first and is added once (R42)', () => {
+  assert.equal(lib.wantedDoc('design/mockups/cart.png'), true);
+  assert.equal(lib.wantedDoc('docs/img/arch.svg'), true);
+  assert.equal(lib.wantedDoc('public/logo.png'), false);
+  assert.equal(lib.wantedDoc('src/ui/icons/x.png'), false);
+  assert.equal(lib.wantedDoc('docs.png'), false, 'a file named docs is not a docs folder');
+  assert.equal(lib.wantedDoc('README.md'), true, 'other docs are unaffected');
+
+  const own = tmp();
+  fs.writeFileSync(path.join(own, '.graphifyignore'), 'vendor/\r\n');
+  assert.equal(lib.ensureGraphifyignore(own), true);
+  const text = fs.readFileSync(path.join(own, '.graphifyignore'), 'utf8');
+  assert.match(text, /^# Ruminator \(R42\)[^\n]*\r\n/);
+  assert.match(text, /\r\n\*\.png\r\n[\s\S]*!\*\*\/mockups\/\*\*\r\n[\s\S]*\r\nvendor\/\r\n$/, 'the repo rule stays last, so it wins');
+  assert.equal(lib.ensureGraphifyignore(own), false, 'added once');
+
+  const root = gitRepo();
+  fs.mkdirSync(path.join(root, 'public'));
+  const before = lib.fingerprint(root);
+  fs.writeFileSync(path.join(root, 'public', 'logo.png'), 'x');
+  assert.equal(lib.fingerprint(root).docs, before.docs, 'a new logo starts no doc read');
+});
+
+test('a reading made without seeing the image stays on this machine (R42)', () => {
+  const root = gitRepo();
+  fs.mkdirSync(path.join(root, 'design'));
+  fs.writeFileSync(path.join(root, 'design', 'cart.png'), 'png bytes');
+  fs.writeFileSync(path.join(root, 'notes.md'), '# n\n');
+  for (const rel of ['design/cart.png', 'notes.md']) {
+    const g = lib.graphifyKey(fs.readFileSync(path.join(root, rel)), rel);
+    const entry = path.join(root, '.abomasus', 'cache', 'semantic', 'p1', g.slice(0, 2), g + '.json');
+    fs.mkdirSync(path.dirname(entry), { recursive: true });
+    fs.writeFileSync(entry, '{}');
+  }
+  assert.equal(lib.shareReadings(root, 'out', { images: false }), 1, 'only the doc');
+  assert.equal(lib.shareReadings(root, 'out'), 1, 'the image, once it was really seen');
+});
+
+test('Ollama: images only for a model that says it can see them (R42)', async () => {
+  const http = require('http');
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', d => { body += d; }).on('end', () => {
+      const { model } = JSON.parse(body);
+      res.end(JSON.stringify({ capabilities: model === 'llava' ? ['completion', 'vision'] : ['completion'] }));
+    });
+  }).listen(0);
+  const env = { OLLAMA_HOST: '127.0.0.1:' + server.address().port };
+  try {
+    assert.equal(await lib.ollamaSeesImages('llava', env), true);
+    assert.equal(await lib.ollamaSeesImages('qwen2.5-coder:7b', env), false);
+    assert.equal(await lib.ollamaSeesImages('llava', { OLLAMA_HOST: '127.0.0.1:1' }), false, 'not running');
+  } finally {
+    server.close();
+  }
+});

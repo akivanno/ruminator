@@ -75,6 +75,38 @@ const DOC_FILE = /\.(md|mdx|qmd|skill|txt|rst|j2|jinja2?|tpl|pdf|png|jpe?g|gif|w
 // functions, imports and calls land in the graph for free (R41). A line the repo already has wins.
 const RC_LINES = ['language.html=.vue', 'language.htm=.vue'];
 
+// Images cost a model call each and are mostly icons, logos and photos. Only those in design and
+// doc folders are read: mockups, wireframes, diagrams, pictures a doc shows (R42). graphify's
+// extract has no exclude option, so the rule lives in .graphifyignore, committed for the team.
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg)$/i;
+const IMAGE_DIRS = ['design', 'designs', 'mockup', 'mockups', 'wireframe', 'wireframes', 'screens', 'ux',
+  'diagram', 'diagrams', 'architecture', 'doc', 'docs'];
+const IGNORE_MARK = '# Ruminator (R42): images are read by a model only in design and doc folders.';
+const IGNORE_BLOCK = [
+  IGNORE_MARK,
+  '# Rules after this block win. Delete this block to read every image (one model call each).',
+  ...['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].map(ext => '*.' + ext),
+  ...IMAGE_DIRS.map(dir => `!**/${dir}/**`),
+  '# End of Ruminator image rules.',
+];
+
+// Mirrors IGNORE_BLOCK: the docs whose changes are worth a doc read.
+function wantedDoc(rel) {
+  if (!DOC_FILE.test(rel)) return false;
+  return !IMAGE_FILE.test(rel) || rel.split('/').slice(0, -1).some(dir => IMAGE_DIRS.includes(dir));
+}
+
+// Puts the block first, so the repo's own rules after it win. Never touched once there.
+function ensureGraphifyignore(root) {
+  const file = path.join(root, '.graphifyignore');
+  let current = '';
+  try { current = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  if (current.includes(IGNORE_MARK)) return false;
+  const eol = current.includes('\r\n') ? '\r\n' : '\n';
+  fs.writeFileSync(file, IGNORE_BLOCK.join(eol) + eol + current);
+  return true;
+}
+
 // true when .graphifyrc was created or extended.
 function ensureGraphifyrc(root) {
   const file = path.join(root, '.graphifyrc');
@@ -111,7 +143,7 @@ function fingerprint(root) {
     try { stat = fs.statSync(path.join(root, file)); } catch (_) { /* deleted */ }
     const line = entry.slice(0, 3) + file + (stat ? ' ' + stat.mtimeMs + ' ' + stat.size : ' gone');
     code.push(line);
-    if (DOC_FILE.test(file)) docs.push(line);
+    if (wantedDoc(file)) docs.push(line);
   }
   const hash = lines => crypto.createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16);
   return { code: hash(code), docs: hash(docs) };
@@ -180,13 +212,15 @@ function sharedKey(raw, rel) {
 
 function docFiles(root) {
   const r = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.', ':(exclude)' + OUT], 15000);
-  return r.status === 0 ? [...new Set(r.stdout.split('\0'))].filter(f => DOC_FILE.test(f)) : [];
+  return r.status === 0 ? [...new Set(r.stdout.split('\0'))].filter(wantedDoc) : [];
 }
 
 // Moves readings between graphify's cache (keyed by its own key) and the shared folder (keyed by
 // ours), for the docs in this checkout. 'out' after a doc read, 'in' before one. Returns the count.
 // shortcut: readings of deleted or changed docs are never pruned; prune when the folder passes ~10 MB.
-function shareReadings(root, direction) {
+// images false: a reading made without seeing the image (a text-only Ollama model) stays local,
+// so it never takes the place of a real one for the team.
+function shareReadings(root, direction, { images = true } = {}) {
   const cache = path.join(root, OUT, 'cache', 'semantic');
   const shared = path.join(root, READINGS);
   const [fromDir, toDir] = direction === 'out' ? [cache, shared] : [shared, cache];
@@ -194,6 +228,7 @@ function shareReadings(root, direction) {
   try { prompts = fs.readdirSync(fromDir).filter(n => /^p\w+$/.test(n)); } catch (_) { return 0; }
   let moved = 0;
   for (const rel of docFiles(root)) {
+    if (!images && IMAGE_FILE.test(rel)) continue;
     let raw;
     try { raw = fs.readFileSync(path.join(root, rel)); } catch (_) { continue; }
     const g = graphifyKey(raw, rel);
@@ -306,6 +341,18 @@ async function ollamaHasModel(model, env = process.env) {
   }
 }
 
+// Ollama 0.6+ lists what a model can do; older versions say nothing, so: no images.
+async function ollamaSeesImages(model, env = process.env) {
+  const host = (env.OLLAMA_HOST || 'http://localhost:11434').replace(/\/+$/, '');
+  const base = /^https?:\/\//.test(host) ? host : 'http://' + host;
+  try {
+    const res = await fetch(base + '/api/show', { method: 'POST', body: JSON.stringify({ model }), signal: AbortSignal.timeout(3000) });
+    return res.ok && ((await res.json()).capabilities || []).includes('vision');
+  } catch (_) {
+    return false;
+  }
+}
+
 // current: graph.json now shows the code on disk. damaged: it had to be rebuilt.
 async function refreshCode(root, messages) {
   // graphify's incremental update skips a damaged graph.json (`--force` too); without the file it rebuilds.
@@ -333,7 +380,12 @@ async function readDocs(root, messages, onStart, damaged) {
   } else if (settings.docsModel === 'ollama') {
     const problem = await ollamaHasModel(settings.ollamaModel);
     if (problem) messages.push(`Docs were not read: Ollama ${problem}.`);
-    else { backend = 'ollama'; extraEnv = { OLLAMA_MODEL: settings.ollamaModel, OLLAMA_API_KEY: process.env.OLLAMA_API_KEY || 'local' }; }
+    else {
+      backend = 'ollama';
+      extraEnv = { OLLAMA_MODEL: settings.ollamaModel, OLLAMA_API_KEY: process.env.OLLAMA_API_KEY || 'local' };
+      // graphify sends Ollama no pixels unless told the model can see them.
+      if (await ollamaSeesImages(settings.ollamaModel)) extraEnv.GRAPHIFY_OLLAMA_VISION = '1';
+    }
   }
   if (backend) {
     onStart();
@@ -347,7 +399,7 @@ async function readDocs(root, messages, onStart, damaged) {
     }
     const extract = await runGraphify(root, ['extract', '.', '--backend', backend, ...(damaged ? ['--force'] : [])], EXTRACT_CAP_MS, extraEnv);
     if (store) copyMissing(local, store);
-    shareReadings(root, 'out');
+    shareReadings(root, 'out', { images: backend === 'claude-cli' || extraEnv.GRAPHIFY_OLLAMA_VISION === '1' });
     if (extract.code !== 0) {
       messages.push(extract.timedOut ? 'Reading docs took over 20 minutes and was stopped; it resumes next session.'
         : 'Reading docs failed: ' + lastLine(extract.out));
@@ -578,6 +630,6 @@ function rewriteHint(text) {
 module.exports = {
   guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, syncRefresh, fingerprint, copyMissing, docStore, NUDGE_CAP, TOOL_CAP_MS,
   graphifyKey, sharedKey, shareReadings, READINGS,
-  OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, ensureGraphifyrc, acquireLock, releaseLock,
+  OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, ensureGraphifyrc, ensureGraphifyignore, wantedDoc, ollamaSeesImages, acquireLock, releaseLock,
   readStatus, writeStatus, graphNodes, worker, leftovers, markSeen, pendingReport, reportedPath, STALE_LOCK_MS,
 };

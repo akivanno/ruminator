@@ -34,6 +34,11 @@ function onSessionStart(data) {
     } catch (e) {
       lines.push(`Ruminator could not update .graphifyrc: ${e.message}`);
     }
+    try {
+      if (lib.ensureGraphifyignore(root)) lines.push('Ruminator added image rules to .graphifyignore in this repo: only images in design and doc folders (mockups, wireframes, diagrams) are read by a model; icons, logos and other assets are skipped. Mention it to the user once; it is meant to be committed.');
+    } catch (e) {
+      lines.push(`Ruminator could not update .graphifyignore: ${e.message}`);
+    }
     try { lib.markSeen(root, data.session_id); } catch (_) { /* report may repeat once */ }
     lib.startWorker(root);
   }
