@@ -487,7 +487,8 @@ const REQ_PATHS = ['md', 'markdown', 'txt', 'rst'].flatMap(ext => [
 // The repo's requirement docs, how many numbered requirements they hold and the next free ID, so
 // Claude can propose a new requirement before coding new behaviour. Read from the files each time.
 // The next ID was never used: not in the docs now, not in their git history on any branch (R49).
-// shortcut: docs found by content only near the top (depth 2, 200 KB each), to keep session start fast.
+// shortcut: docs found by content only near the top (depth 2, 200 KB each), to keep session start fast;
+// search deeper once a repo keeps unnamed requirement docs further down.
 function requirementDocs(root) {
   const r = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.', ':(exclude)' + OUT], 15000);
   if (r.status !== 0) return null;
