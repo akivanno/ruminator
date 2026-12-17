@@ -9,5 +9,5 @@ Just git: no CI, no host API (GitHub, GitLab, Bitbucket, a bare server all work)
 - R36 `/ruminator:tour`: onboarding for a new teammate, readable in about 10 minutes (under about 700 words). Refreshes the graph first (like R26), then from graphify's `GRAPH_REPORT.md` (size, god nodes, communities), the MCP tools and the docs, checking every claim against the code: what the repo does, its main areas and what each is for, the entry points, the 5 most connected parts (where a mistake reaches the most code), where to start for common changes, and a one-line summary of the shortcut debt (R35). Read-only, plain English like audit. (v0.2)
 
 ## Open questions
-- To verify (team, v0.2): `.claude/settings.json` with `extraKnownMarketplaces` + `enabledPlugins` prompts teammates to install, and how often; needs Ruminator installed from a real marketplace.
+- To verify (team, v0.2): a teammate opening a repo whose `.claude/settings.json` Ruminator wrote is asked to install it, and how often. The file itself is verified (Notes, Published).
 - Can the team's `docsModel` be set in the repo's settings? Until known, each teammate keeps their own.
