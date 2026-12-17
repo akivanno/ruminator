@@ -2,7 +2,7 @@
 
 What happens after install, and the settings a user can change.
 
-- R16 `docsModel`: `claude` (default, your Pro/Max plan via `claude -p`, run with `GRAPHIFY_CLAUDE_CLI_MODEL=haiku`) | `ollama` (local) | `off`.
+- R16 `docsModel`: `claude` (default, your Pro/Max plan via `claude -p`, run with `GRAPHIFY_CLAUDE_CLI_MODEL=haiku` and trimmed as in R55) | `ollama` (local) | `off`.
 - R17 `ollamaModel`: default `qwen2.5-coder:7b`. Passed as `OLLAMA_MODEL`, plus `OLLAMA_API_KEY=local` to silence graphify's warning. Ollama address comes from graphify's existing `OLLAMA_HOST`. The model must already be pulled; if not, R18 applies.
 - R18 Unknown value → treated as `off`, said once. Chosen model unavailable (Ollama not running, `claude` not found) → doc step skipped, said once; code graph still updates.
 - R22 After `/plugin install`, the user never runs a graph, file or setup command. Defaults work with no settings touched. First session downloads graphify through `uvx` in the background (needs internet once).

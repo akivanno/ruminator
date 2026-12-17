@@ -387,13 +387,25 @@ async function refreshCode(root, messages) {
   return { current: update.code === 0 && typeof graphNodes(root) === 'number', damaged };
 }
 
+// Each doc chunk graphify sends through `claude -p` is a full Claude Code session: its system prompt,
+// every tool, MCP server, skill and plugin hook came to ~48k input tokens for ~1k of graphify prompt.
+// These flags keep only the Read tool (images) and a one-line system prompt: ~2.3k (R55). Not --bare:
+// it ignores the user's Claude login. Settings stay loaded, so settings-based auth still works; hooks
+// are off through a settings file, because inline JSON does not survive cmd.exe on Windows.
+const SQ = v => "'" + v.replace(/'/g, `'"'"'`) + "'"; // graphify splits the value with Python's shlex
+const DOC_READER_ARGS = [
+  '--tools', 'Read', '--strict-mcp-config', '--disable-slash-commands',
+  '--settings', SQ(path.join(__dirname, 'doc-reader-settings.json')),
+  '--system-prompt', SQ('You extract knowledge graphs from source files and reply only with the JSON object the user asks for.'),
+].join(' ');
+
 async function readDocs(root, messages, onStart, damaged) {
   const settings = readSettings();
   if (settings.warning) messages.push(settings.warning);
   let backend = null;
   let extraEnv = {};
   if (settings.docsModel === 'claude') {
-    if (claudeAvailable()) { backend = 'claude-cli'; extraEnv = { GRAPHIFY_CLAUDE_CLI_MODEL: 'haiku' }; }
+    if (claudeAvailable()) { backend = 'claude-cli'; extraEnv = { GRAPHIFY_CLAUDE_CLI_MODEL: 'haiku', GRAPHIFY_CLAUDE_CLI_ARGS: DOC_READER_ARGS }; }
     else messages.push('Docs were not read: the claude command was not found.');
   } else if (settings.docsModel === 'ollama') {
     const problem = await ollamaHasModel(settings.ollamaModel);
@@ -722,6 +734,6 @@ function rewriteHint(text) {
 module.exports = {
   guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, syncRefresh, fingerprint, copyMissing, docStore, NUDGE_CAP, TOOL_CAP_MS,
   graphifyKey, sharedKey, shareReadings, READINGS,
-  OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, ensureGraphifyrc, ensureGraphifyignore, requirementDocs, requirementsLine, wantedDoc, ollamaSeesImages, acquireLock, releaseLock,
+  OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, ensureGraphifyrc, ensureGraphifyignore, requirementDocs, requirementsLine, DOC_READER_ARGS, wantedDoc, ollamaSeesImages, acquireLock, releaseLock,
   readStatus, writeStatus, graphNodes, worker, leftovers, markSeen, pendingReport, reportedPath, STALE_LOCK_MS,
 };

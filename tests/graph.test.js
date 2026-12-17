@@ -443,3 +443,11 @@ test('gathering into docs/requirements keeps the IDs and never frees a moved doc
   assert.equal(req.next, 'R8', 'R7, deleted before the move, stays taken');
   assert.match(lib.requirementsLine(root), /requirements in docs\/requirements\/ \(3 files\) \(3 numbered lines/);
 });
+
+test('doc reads through claude -p start trimmed: Read only, no MCP, skills or hooks (R55)', () => {
+  const args = lib.DOC_READER_ARGS;
+  for (const flag of ['--tools Read', '--strict-mcp-config', '--disable-slash-commands', '--system-prompt ']) assert.ok(args.includes(flag), flag);
+  assert.doesNotMatch(args, /--bare/, '--bare would ignore the user\'s Claude login');
+  const file = args.match(/--settings '([^']+)'/)[1];
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).disableAllHooks, true);
+});
