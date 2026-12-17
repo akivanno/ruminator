@@ -43,6 +43,13 @@ function onSessionStart(data) {
       const req = lib.requirementsLine(root);
       if (req) lines.push(req + ' Follow the requirements rules in Ruminator mode.');
     } catch (_) { /* no line this session */ }
+    try {
+      // Once per repo and machine, and only while the mode is on (R61).
+      if (lib.readMode() !== 'off' && lib.convertState(root) === 'ask') {
+        lib.markConvertAsked(root);
+        lines.push("Ruminator: this repo is not a Ruminator repo yet. Before you work on the user's first request, ask once, in one short question, whether to make it one now, naming the parts in one line each: gather its requirement docs into docs/requirements/ (or draft them from the code when it has none), explain and offer enabling Ruminator for the team, and commit the setup in one commit (on a new branch when on the default branch; nothing is pushed). On yes, run the ruminator:convert skill, then go on with the request. On no, go on with the request; it is not asked again in this repo, and /ruminator:convert does it later.");
+      }
+    } catch (_) { /* asked next session */ }
     try { lib.markSeen(root, data.session_id); } catch (_) { /* report may repeat once */ }
     lib.startWorker(root);
   }
@@ -67,6 +74,25 @@ function main() {
     let text = null;
     try { text = lib.statusReport(process.cwd()); } catch (_) { /* below */ }
     process.stdout.write((text || '- Status not available.') + '\n');
+    process.exit(0);
+  }
+  if (process.argv.includes('--convert') || process.argv.includes('--team') || process.argv.includes('--team-enable')) {
+    // For /ruminator:convert and /ruminator:team (R61, R30). The plugin root is this file's parent.
+    const root = lib.projectRoot(process.cwd());
+    const pluginRoot = path.join(__dirname, '..');
+    let text;
+    try {
+      if (!root) text = 'Ruminator: this folder is not in a git repo.';
+      else if (process.argv.includes('--convert')) text = lib.convertReport(root, pluginRoot, getClaudeDir());
+      else if (process.argv.includes('--team')) text = lib.teamLine(root, pluginRoot, getClaudeDir());
+      else {
+        const team = lib.teamSource(pluginRoot, getClaudeDir());
+        text = team.why ? `Team: not enabled: ${team.why}.`
+          : lib.enableTeam(root, team) ? 'Team: enabled. .claude/settings.json now names Ruminator\'s marketplace and turns Ruminator on.'
+            : 'Team: already enabled in .claude/settings.json.';
+      }
+    } catch (e) { text = `Ruminator: ${e.message}`; }
+    process.stdout.write(text + '\n');
     process.exit(0);
   }
   if (process.argv.includes('--requirements')) {

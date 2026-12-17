@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { parseSprite } from './bull'
+import { SPRITE, parseSprite } from './bull'
 
 const BAND = {
   plugin: 'ruminator',
@@ -83,10 +83,21 @@ test('the bull is half blocks in the terminal and an SVG elsewhere, chewing whil
   const term = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const cells = (await term.find({ type: 'Raster' }))?.props.cells as string
   const words = new Uint32Array(Uint8Array.from(atob(cells), ch => ch.charCodeAt(0)).buffer)
-  expect(words.length).toBe(10 * 4 * 3)
-  // The left eye's cell: the head above, the eye below, both colors kept.
-  const eye = 3 * (10 + 2)
-  expect([words[eye], words[eye + 1], words[eye + 2]]).toEqual([0x2580, 0x8a4b2a, 0x111111])
+  // Whatever face sprite.ts holds: a cell with two different colored pixels keeps both colors.
+  const sprite = SPRITE!
+  expect(words.length).toBe(sprite.width * Math.ceil(sprite.height / 2) * 3)
+  const hex = (ch: string | undefined) => parseInt((sprite.palette[ch ?? '.'] ?? '#000000').slice(1), 16)
+  let checked = 0
+  for (let r = 0; r + 1 < sprite.height; r += 2) {
+    for (let c = 0; c < sprite.width; c++) {
+      const top = sprite.still[r]?.[c], bottom = sprite.still[r + 1]?.[c]
+      if (!top || !bottom || top === '.' || bottom === '.' || top === bottom) continue
+      const at = 3 * ((r / 2) * sprite.width + c)
+      expect([words[at], words[at + 1], words[at + 2]]).toEqual([0x2580, hex(top), hex(bottom)])
+      checked++
+    }
+  }
+  expect(checked).toBeGreaterThan(0)
   await term.unmount()
 
   const desk = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, isWorking: true } })

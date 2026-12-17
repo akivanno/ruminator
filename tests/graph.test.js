@@ -471,3 +471,57 @@ test('help status names the mode, graph, docs, requirements, shortcuts and team 
   assert.match(lib.statusReport(root, env), /\*\*Team:\*\* installed for the team/);
   assert.match(lib.statusReport(os.tmpdir(), env), /not in a git repo/);
 });
+
+test('a repo is asked once to convert; a committed setup is already a Ruminator repo (R61)', () => {
+  const dir = gitRepo();
+  const run = (...a) => spawnSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a]);
+  assert.equal(lib.convertState(dir), 'empty');
+  fs.writeFileSync(path.join(dir, 'a.js'), 'x\n');
+  run('add', '.'); run('commit', '-qm', 'one');
+  assert.equal(lib.convertState(dir), 'ask');
+  lib.markConvertAsked(dir);
+  assert.equal(lib.convertState(dir), 'asked');
+  // A fresh clone has no "asked" mark: the committed setup is what tells.
+  fs.rmSync(path.join(dir, '.git', 'ruminator'), { recursive: true });
+  lib.ensureGraphifyignore(dir);
+  assert.equal(lib.convertState(dir), 'ask'); // written, not committed yet
+  run('add', '.graphifyignore'); run('commit', '-qm', 'setup');
+  assert.equal(lib.convertState(dir), 'ruminator');
+  // A PRD in a prd/ folder is a requirement doc: its IDs are taken.
+  fs.mkdirSync(path.join(dir, 'docs', 'prd'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'REQUIREMENTS.md'), '- R1 a\n- R2 b\n');
+  fs.writeFileSync(path.join(dir, 'docs', 'prd', 'checkout.md'), '# Checkout\n- R4 c\n- R5 d\n');
+  const req = lib.requirementDocs(dir);
+  assert.deepEqual(req.docs, ['REQUIREMENTS.md', 'docs/prd/checkout.md']);
+  assert.equal(req.next, 'R6');
+});
+
+test('team: only a marketplace teammates can reach; settings merged, never overwritten (R30)', () => {
+  const claude = tmp();
+  const cache = mkt => path.join(claude, 'plugins', 'cache', mkt, 'ruminator', '1.0.0');
+  fs.mkdirSync(path.join(claude, 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(claude, 'plugins', 'known_marketplaces.json'), JSON.stringify({
+    rum: { source: { source: 'github', repo: 'o/ruminator' } },
+    local: { source: { source: 'directory', path: 'C:/x' } },
+  }));
+  assert.match(lib.teamSource('C:/dev/Ruminator', claude).why, /not installed from a marketplace/);
+  assert.match(lib.teamSource(cache('local'), claude).why, /folder on this machine/);
+  const team = lib.teamSource(cache('rum'), claude);
+  assert.deepEqual(team, { id: 'ruminator@rum', marketplace: 'rum', source: { source: 'github', repo: 'o/ruminator' } });
+
+  const repo = gitRepo();
+  fs.mkdirSync(path.join(repo, '.claude'));
+  const file = path.join(repo, '.claude', 'settings.json');
+  fs.writeFileSync(file, '{\n  "permissions": { "allow": ["Bash(npm test)"] },\n  "enabledPlugins": { "other@x": true }\n}\n');
+  assert.equal(lib.enableTeam(repo, team), true);
+  const after = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(after.permissions, { allow: ['Bash(npm test)'] });
+  assert.deepEqual(after.enabledPlugins, { 'other@x': true, 'ruminator@rum': true });
+  assert.deepEqual(after.extraKnownMarketplaces.rum, { source: { source: 'github', repo: 'o/ruminator' } });
+  assert.equal(lib.teamInstalled(repo), true);
+  assert.equal(lib.enableTeam(repo, team), false);
+  fs.writeFileSync(file, '{ broken');
+  assert.throws(() => lib.enableTeam(repo, team));
+  assert.equal(fs.readFileSync(file, 'utf8'), '{ broken');
+});
+

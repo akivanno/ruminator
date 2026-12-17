@@ -29,6 +29,8 @@ solves the task, and a map of your code and docs that builds itself in
   model. Claude asks the graph for callers before changing code.
 - Repos with requirements: asks before coding behaviour no requirement
   covers, and before committing something new.
+- First session in a repo: asks once whether to make it a Ruminator repo
+  (`/ruminator:convert`).
 
 **Modes**: `/ruminator lite`, `full` (default), `ultra`, `off`
 
@@ -49,6 +51,8 @@ solves the task, and a map of your code and docs that builds itself in
 | `/ruminator:capture` | Adds, changes or organizes requirements; drafts them from the code. |
 | `/ruminator:debt` | Lists the shortcuts left in the code and when to revisit each. |
 | `/ruminator:tour` | A 10-minute tour of the repo for someone new. |
+| `/ruminator:convert` | Makes this a Ruminator repo: requirements in `docs/requirements/`, the team, one commit. |
+| `/ruminator:team` | Has Claude Code ask every teammate once to install Ruminator. |
 | `/ruminator:help` | This card. |
 
 **Settings** (plugin settings in Claude Code): `docsModel` is `claude`

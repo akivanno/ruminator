@@ -496,11 +496,12 @@ async function worker(root, mode = 'full') {
 // --- Requirements in the repo (R37, R44) ----------------------------------------------------
 // A line that starts with an ID, after an optional list, heading or table marker: "- R12 ...", "## REQ-3".
 const REQ_ID = /^\s*(?:[-*+|]\s*|#+\s*|\d+[.)]\s*)?\**\s*(R|REQ-|FR-|NFR-|US-)(\d+)([a-z]?)\b/;
-const REQ_NAME = /(^|\/)(REQUIREMENTS|SPEC|PRD)[^/]*$|(^|\/)docs\/requirements\/|(^|\/)adrs?\//i;
+// Folders too: requirements/, ADRs and PRDs. Not spec/: in Ruby repos that folder holds tests.
+const REQ_NAME = /(^|\/)(REQUIREMENTS|SPEC|PRD)[^/]*$|(^|\/)docs\/requirements\/|(^|\/)(adrs?|prds?)\//i;
 // The same names as git pathspecs, so the history scan also sees docs since moved or deleted (R54).
 const REQ_PATHS = ['md', 'markdown', 'txt', 'rst'].flatMap(ext => [
   ...['REQUIREMENTS', 'SPEC', 'PRD'].map(n => `:(glob,icase)**/${n}*.${ext}`),
-  ...['docs/requirements', 'adr', 'adrs'].map(d => `:(glob,icase)**/${d}/**/*.${ext}`),
+  ...['docs/requirements', 'adr', 'adrs', 'prd', 'prds'].map(d => `:(glob,icase)**/${d}/**/*.${ext}`),
 ]);
 
 // The repo's requirement docs, how many numbered requirements they hold and the next free ID, so
@@ -749,6 +750,90 @@ function teamInstalled(root) {
   } catch (_) { return false; }
 }
 
+// --- Converting a repo and the team (R30, R61) -----------------------------------------------
+function readMode(env = process.env) {
+  const dir = env.CLAUDE_CONFIG_DIR || path.join(env.HOME || env.USERPROFILE || '', '.claude');
+  try { return fs.readFileSync(path.join(dir, '.ruminator-active'), 'utf8').trim() || 'off'; } catch (_) { return 'off'; }
+}
+
+function askedPath(root) {
+  const store = docStore(root);
+  return store && path.join(path.dirname(store), 'convert-asked');
+}
+
+// 'ruminator': the setup is committed (Ruminator's block in .graphifyignore at HEAD), so a fresh
+// clone of a converted repo is never asked. 'empty': no commit yet. 'asked': asked on this machine.
+function convertState(root) {
+  if (git(root, ['rev-parse', '-q', '--verify', 'HEAD']).status !== 0) return 'empty';
+  const committed = git(root, ['show', 'HEAD:.graphifyignore']);
+  if (committed.status === 0 && committed.stdout.includes(IGNORE_MARK)) return 'ruminator';
+  const asked = askedPath(root);
+  return asked && fs.existsSync(asked) ? 'asked' : 'ask';
+}
+
+// Asked once per repo and machine, whatever the answer: /ruminator:convert does it later.
+function markConvertAsked(root) {
+  const asked = askedPath(root);
+  if (!asked) return;
+  fs.mkdirSync(path.dirname(asked), { recursive: true });
+  fs.writeFileSync(asked, new Date().toISOString() + '\n');
+}
+
+// Where this Ruminator was installed from, if teammates can install it from there too: the plugin
+// cache lives at <config>/plugins/cache/<marketplace>/ruminator/<version>.
+function teamSource(pluginRoot, claudeDir) {
+  const parts = path.resolve(pluginRoot).split(path.sep);
+  const i = parts.lastIndexOf('cache');
+  if (i < 1 || parts[i - 1] !== 'plugins' || parts[i + 2] !== 'ruminator' || !parts[i + 1]) return { why: `it is loaded from ${pluginRoot}, not installed from a marketplace` };
+  const marketplace = parts[i + 1];
+  let source = null;
+  try { source = JSON.parse(fs.readFileSync(path.join(claudeDir, 'plugins', 'known_marketplaces.json'), 'utf8'))[marketplace]?.source; } catch (_) { /* below */ }
+  // A local folder or file marketplace is on this machine only.
+  if (!source || !['github', 'git', 'url'].includes(source.source)) return { why: `its marketplace "${marketplace}" is ${source ? 'a folder on this machine' : 'not recorded'}, which teammates cannot reach` };
+  return { id: `ruminator@${marketplace}`, marketplace, source };
+}
+
+// Merges Ruminator's marketplace and plugin into the repo's .claude/settings.json, keeping the rest.
+// Throws when the file is not JSON, so a hand-edited file is never overwritten.
+function enableTeam(root, team) {
+  const file = path.join(root, '.claude', 'settings.json');
+  let current = '';
+  try { current = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const settings = current.trim() ? JSON.parse(current) : {};
+  if (teamInstalled(root)) return false;
+  settings.extraKnownMarketplaces = { ...settings.extraKnownMarketplaces, [team.marketplace]: { source: team.source } };
+  settings.enabledPlugins = { ...settings.enabledPlugins, [team.id]: true };
+  const eol = current.includes('\r\n') ? '\r\n' : '\n';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(settings, null, 2).split('\n').join(eol) + eol);
+  return true;
+}
+
+function teamLine(root, pluginRoot, claudeDir) {
+  if (teamInstalled(root)) return 'Team: installed for the team (.claude/settings.json enables Ruminator).';
+  const team = teamSource(pluginRoot, claudeDir);
+  if (team.why) return `Team: not available here: ${team.why}. Teammates can be asked to install Ruminator once it is installed from a marketplace on GitHub, a git server or a URL.`;
+  return `Team: ready. .claude/settings.json would get extraKnownMarketplaces.${team.marketplace} = ${JSON.stringify({ source: team.source })} and enabledPlugins["${team.id}"] = true.`;
+}
+
+// For /ruminator:convert: where the repo stands, one line each.
+function convertReport(root, pluginRoot, claudeDir) {
+  const state = convertState(root);
+  const branch = git(root, ['branch', '--show-current']).stdout.trim() || '(detached HEAD)';
+  const head = git(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
+  const main = head.status === 0 ? head.stdout.trim().replace(/^origin\//, '') : ['main', 'master'].find(b => git(root, ['rev-parse', '-q', '--verify', 'refs/heads/' + b]).status === 0) || 'main';
+  const setup = git(root, ['status', '--porcelain', '--', '.gitignore', '.graphifyrc', '.graphifyignore', OUT + '/readings']).stdout.split('\n').filter(Boolean).length;
+  const other = git(root, ['status', '--porcelain', '--', '.', ':(exclude).gitignore', ':(exclude).graphifyrc', ':(exclude).graphifyignore', ':(exclude)' + OUT]).stdout.split('\n').filter(Boolean);
+  return [
+    `Repo: ${state === 'ruminator' ? 'already a Ruminator repo (its setup is committed)' : state === 'empty' ? 'no commits yet' : 'not a Ruminator repo yet'}.`,
+    `Branch: ${branch}; default branch: ${main}.`,
+    `Setup files changed and not committed: ${setup} (.gitignore, .graphifyrc, .graphifyignore, ${OUT}/readings/).`,
+    `Other uncommitted changes: ${other.length}${other.length ? ' (' + other.slice(0, 5).map(l => l.slice(3)).join(', ') + (other.length > 5 ? ', …' : '') + '); leave them out of the commit' : ''}.`,
+    requirementsLine(root, { withCheck: true }) || 'Requirements: no requirement docs found.',
+    teamLine(root, pluginRoot, claudeDir),
+  ].join('\n');
+}
+
 function ago(ms) {
   const min = Math.round((Date.now() - ms) / 60000);
   return min < 1 ? 'just now' : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.round(min / 60)} h ago` : (d => `${d} day${d === 1 ? '' : 's'} ago`)(Math.round(min / 1440));
@@ -757,10 +842,7 @@ function ago(ms) {
 // What Ruminator is doing in this repo, as short Markdown lines.
 function statusReport(cwd, env = process.env) {
   const root = projectRoot(cwd);
-  const dir = env.CLAUDE_CONFIG_DIR || path.join(env.HOME || env.USERPROFILE || '', '.claude');
-  let mode = 'off';
-  try { mode = fs.readFileSync(path.join(dir, '.ruminator-active'), 'utf8').trim() || 'off'; } catch (_) { /* off */ }
-  const lines = [`- **Mode:** ${mode}`];
+  const lines = [`- **Mode:** ${readMode(env)}`];
   if (!root) return [...lines, '- **Graph:** none: this folder is not in a git repo, so nothing is indexed.'].join('\n');
   const st = readStatus(root) || {};
   const nodes = graphNodes(root);
@@ -779,12 +861,14 @@ function statusReport(cwd, env = process.env) {
   const debt = git(root, ['grep', '--untracked', '-nE', SHORTCUT_GREP, '--', '.', ':(exclude)' + OUT], 15000);
   const count = debt.status === 0 ? debt.stdout.split('\n').filter(Boolean).length : 0;
   lines.push(`- **Shortcuts:** ${count}${count ? ' (`/ruminator:debt` lists them)' : ''}`);
-  lines.push('- **Team:** ' + (teamInstalled(root) ? 'installed for the team (`.claude/settings.json`)' : 'only on this machine'));
+  lines.push('- **Team:** ' + (teamInstalled(root) ? 'installed for the team (`.claude/settings.json`)' : 'only on this machine (`/ruminator:team`)'));
+  const state = convertState(root);
+  if (state !== 'ruminator') lines.push('- **Ruminator repo:** ' + (state === 'empty' ? 'not yet; the repo has no commits' : 'not yet; `/ruminator:convert` makes it one'));
   return lines.join('\n');
 }
 
 module.exports = {
-  teamInstalled, statusReport,
+  teamInstalled, statusReport, readMode, convertState, markConvertAsked, teamSource, enableTeam, teamLine, convertReport,
   guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, syncRefresh, fingerprint, copyMissing, docStore, NUDGE_CAP, TOOL_CAP_MS,
   graphifyKey, sharedKey, shareReadings, READINGS,
   OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, ensureGraphifyrc, ensureGraphifyignore, requirementDocs, requirementsLine, DOC_READER_ARGS, wantedDoc, ollamaSeesImages, acquireLock, releaseLock,
