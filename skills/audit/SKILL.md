@@ -48,7 +48,9 @@ With no graph, map the repo with Grep and Read as below.
   `PRD*`, `docs/requirements/`): read them. A finding that breaks a
   requirement names its ID. Count which IDs have a sure link: one Grep for
   all the IDs as whole words in tests and code, and `git log --oneline
-  --grep` for commits. Do not judge each requirement here.
+  --grep` for commits. Do not judge each requirement here: a vague,
+  untestable or duplicate requirement is not a finding, only a count in the
+  `Requirements:` line.
 
 ## 2. Look for
 
@@ -119,7 +121,8 @@ Every finding has all four parts, each one or two short sentences:
 End with:
 - `Requirements:` only when the repo has requirement docs, one line: how
   many requirements, how many have a sure link, the IDs (at most three) that
-  findings above break, and "run /ruminator:requirements for the full check".
+  findings above break, how many need rewording (vague, untestable,
+  duplicate), and "run /ruminator:requirements for the full check".
 - `Verdict:` one line: healthy, or what to fix first.
 - `Lean: -<N> lines, -<M> dependencies possible.` when lean findings exist.
 - `Not checked:` the parts you did not read or could not run.
