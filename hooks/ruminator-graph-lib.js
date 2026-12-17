@@ -75,25 +75,43 @@ const DOC_FILE = /\.(md|mdx|qmd|skill|txt|rst|j2|jinja2?|tpl|pdf|png|jpe?g|gif|w
 // functions, imports and calls land in the graph for free (R41). A line the repo already has wins.
 const RC_LINES = ['language.html=.vue', 'language.htm=.vue'];
 
-// Images cost a model call each and are mostly icons, logos and photos. Only those in design and
-// doc folders are read: mockups, wireframes, diagrams, pictures a doc shows (R42). graphify's
-// extract has no exclude option, so the rule lives in .graphifyignore, committed for the team.
+// What a model reads, beyond graphify's own skips. graphify's extract has no exclude option, so
+// the rules live in .graphifyignore, committed so the whole team reads the same files.
+// Images cost a model call each and are mostly icons, logos and photos: only those in design and
+// doc folders are read (R42). Files that are not docs and test inputs are never read (R43).
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg)$/i;
 const IMAGE_DIRS = ['design', 'designs', 'mockup', 'mockups', 'wireframe', 'wireframes', 'screens', 'ux',
   'diagram', 'diagrams', 'architecture', 'doc', 'docs'];
-const IGNORE_MARK = '# Ruminator (R42): images are read by a model only in design and doc folders.';
+const NOT_DOCS = ['LICENSE*', 'COPYING*', 'NOTICE*', 'CHANGELOG*', 'HISTORY*', 'requirements*.txt', 'constraints*.txt',
+  'CMakeLists.txt', 'robots.txt', '*.xlsx', '*.j2', '*.jinja', '*.jinja2', '*.tpl'];
+const FIXTURE_DIRS = ['fixtures', '__fixtures__', 'testdata', 'test-data', '__snapshots__'];
+const TEST_DIRS = ['test', 'tests', '__tests__', 'spec'];
+const TEST_DOCS = ['md', 'txt', 'rst', 'pdf', 'docx'];
+const IGNORE_MARK = '# Ruminator (R42, R43): what a model reads. Code is always read, for free.';
 const IGNORE_BLOCK = [
   IGNORE_MARK,
-  '# Rules after this block win. Delete this block to read every image (one model call each).',
+  '# Rules after this block win. Each doc or image read is a model call.',
+  '# Images: only in design and doc folders.',
   ...['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].map(ext => '*.' + ext),
   ...IMAGE_DIRS.map(dir => `!**/${dir}/**`),
-  '# End of Ruminator image rules.',
+  '# Not docs: licenses, changelogs, dependency lists, spreadsheets, templates.',
+  ...NOT_DOCS,
+  '# Test inputs: fixture folders whole, docs inside test folders.',
+  ...FIXTURE_DIRS.map(dir => `**/${dir}/`),
+  ...TEST_DIRS.flatMap(dir => TEST_DOCS.map(ext => `**/${dir}/**/*.${ext}`)),
+  '# End of Ruminator rules.',
 ];
+const globRe = glob => new RegExp('^' + glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
+const NOT_DOC_NAMES = NOT_DOCS.map(globRe);
 
 // Mirrors IGNORE_BLOCK: the docs whose changes are worth a doc read.
 function wantedDoc(rel) {
   if (!DOC_FILE.test(rel)) return false;
-  return !IMAGE_FILE.test(rel) || rel.split('/').slice(0, -1).some(dir => IMAGE_DIRS.includes(dir));
+  const dirs = rel.split('/');
+  const name = dirs.pop();
+  if (NOT_DOC_NAMES.some(re => re.test(name)) || dirs.some(d => FIXTURE_DIRS.includes(d))) return false;
+  if (IMAGE_FILE.test(rel)) return dirs.some(d => IMAGE_DIRS.includes(d));
+  return !(dirs.some(d => TEST_DIRS.includes(d)) && TEST_DOCS.includes(name.split('.').pop().toLowerCase()));
 }
 
 // Puts the block first, so the repo's own rules after it win. Never touched once there.

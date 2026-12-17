@@ -317,7 +317,7 @@ test('images: only design and doc folders are read; the block goes first and is 
   fs.writeFileSync(path.join(own, '.graphifyignore'), 'vendor/\r\n');
   assert.equal(lib.ensureGraphifyignore(own), true);
   const text = fs.readFileSync(path.join(own, '.graphifyignore'), 'utf8');
-  assert.match(text, /^# Ruminator \(R42\)[^\n]*\r\n/);
+  assert.match(text, /^# Ruminator \(R42, R43\)[^\n]*\r\n/);
   assert.match(text, /\r\n\*\.png\r\n[\s\S]*!\*\*\/mockups\/\*\*\r\n[\s\S]*\r\nvendor\/\r\n$/, 'the repo rule stays last, so it wins');
   assert.equal(lib.ensureGraphifyignore(own), false, 'added once');
 
@@ -359,5 +359,15 @@ test('Ollama: images only for a model that says it can see them (R42)', async ()
     assert.equal(await lib.ollamaSeesImages('llava', { OLLAMA_HOST: '127.0.0.1:1' }), false, 'not running');
   } finally {
     server.close();
+  }
+});
+
+test('never read: licenses, changelogs, dependency lists, spreadsheets, templates, test inputs (R43)', () => {
+  for (const f of ['requirements.txt', 'requirements-dev.txt', 'LICENSE.md', 'CHANGELOG.md', 'CMakeLists.txt',
+    'templates/page.j2', 'report.xlsx', 'tests/unit/input.txt', 'spec/README.md', 'fixtures/sample.md', 'docs/fixtures/a.png', 'src/__snapshots__/a.txt']) {
+    assert.equal(lib.wantedDoc(f), false, f);
+  }
+  for (const f of ['NOTES.txt', 'docs/guide.md', 'my-requirements.md', 'tests/docs/flow.png', 'latest/notes.md']) {
+    assert.equal(lib.wantedDoc(f), true, f);
   }
 });
