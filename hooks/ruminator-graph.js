@@ -62,6 +62,13 @@ function onPrompt(data) {
 
 function main() {
   if (process.env.RUMINATOR_CHILD) process.exit(0);
+  if (process.argv.includes('--status')) {
+    // For /ruminator:help: what Ruminator is doing in this repo (R56).
+    let text = null;
+    try { text = lib.statusReport(process.cwd()); } catch (_) { /* below */ }
+    process.stdout.write((text || '- Status not available.') + '\n');
+    process.exit(0);
+  }
   if (process.argv.includes('--requirements')) {
     // For /ruminator:capture: where requirements live and the next free ID, read when the skill loads.
     let line = null;

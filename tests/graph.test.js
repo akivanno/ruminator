@@ -451,3 +451,23 @@ test('doc reads through claude -p start trimmed: Read only, no MCP, skills or ho
   const file = args.match(/--settings '([^']+)'/)[1];
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).disableAllHooks, true);
 });
+
+test('help status names the mode, graph, docs, requirements, shortcuts and team (R56)', () => {
+  const root = gitRepo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rum-home-'));
+  fs.writeFileSync(path.join(home, '.ruminator-active'), 'lite\n');
+  fs.writeFileSync(path.join(root, 'a.js'), '// short' + 'cut: no cache, add one past 1k users\n');
+  const env = { CLAUDE_CONFIG_DIR: home, CLAUDE_PLUGIN_OPTION_DOCSMODEL: 'off' };
+  let text = lib.statusReport(root, env);
+  assert.match(text, /\*\*Mode:\*\* lite/);
+  assert.match(text, /\*\*Graph:\*\* not built yet/);
+  assert.match(text, /\*\*Docs:\*\* not read/);
+  assert.match(text, /\*\*Requirements:\*\* none found/);
+  assert.match(text, /\*\*Shortcuts:\*\* 1 /);
+  assert.match(text, /\*\*Team:\*\* only on this machine/);
+  fs.mkdirSync(path.join(root, '.claude'));
+  fs.writeFileSync(path.join(root, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'ruminator@acme': true } }));
+  assert.equal(lib.teamInstalled(root), true);
+  assert.match(lib.statusReport(root, env), /\*\*Team:\*\* installed for the team/);
+  assert.match(lib.statusReport(os.tmpdir(), env), /not in a git repo/);
+});

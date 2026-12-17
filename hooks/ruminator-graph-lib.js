@@ -731,7 +731,53 @@ function rewriteHint(text) {
   return (isStaleHint(head) ? STALE_HINT : FRESH_HINT) + tail;
 }
 
+// --- Status for /ruminator:help (R56) ------------------------------------------------------
+const SHORTCUT_GREP = '(#|//|/\\*|--|;|<!--|\\*)[[:space:]]*(shortcut|ponytail):';
+
+// Ruminator installed for the team: the repo's .claude/settings.json enables it (R30, R57).
+function teamInstalled(root) {
+  try {
+    const plugins = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')).enabledPlugins || {};
+    return Object.entries(plugins).some(([id, on]) => on && /^ruminator@/.test(id));
+  } catch (_) { return false; }
+}
+
+function ago(ms) {
+  const min = Math.round((Date.now() - ms) / 60000);
+  return min < 1 ? 'just now' : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.round(min / 60)} h ago` : (d => `${d} day${d === 1 ? '' : 's'} ago`)(Math.round(min / 1440));
+}
+
+// What Ruminator is doing in this repo, as short Markdown lines.
+function statusReport(cwd, env = process.env) {
+  const root = projectRoot(cwd);
+  const dir = env.CLAUDE_CONFIG_DIR || path.join(env.HOME || env.USERPROFILE || '', '.claude');
+  let mode = 'off';
+  try { mode = fs.readFileSync(path.join(dir, '.ruminator-active'), 'utf8').trim() || 'off'; } catch (_) { /* off */ }
+  const lines = [`- **Mode:** ${mode}`];
+  if (!root) return [...lines, '- **Graph:** none: this folder is not in a git repo, so nothing is indexed.'].join('\n');
+  const st = readStatus(root) || {};
+  const nodes = graphNodes(root);
+  const failed = (st.messages || []).filter(m => /fail|stopped|not read/i.test(m));
+  lines.push('- **Graph:** ' + (st.state === 'running' ? 'being refreshed right now'
+    : nodes === null ? 'not built yet; it starts with the next session'
+    : nodes === false ? 'damaged; it is rebuilt at the next session start'
+    : `current as of ${st.finished ? ago(st.finished) : 'the last refresh'}, ${nodes} nodes`) +
+    (failed.length ? `. Last problem: ${failed[failed.length - 1]}` : ''));
+  const settings = readSettings(env);
+  lines.push('- **Docs:** ' + (settings.docsModel === 'claude' ? 'read by Claude (Haiku) on your plan'
+    : settings.docsModel === 'ollama' ? `read locally by Ollama (${settings.ollamaModel})` : 'not read (Docs model is off)'));
+  const req = requirementDocs(root);
+  lines.push('- **Requirements:** ' + (!req ? 'none found; `/ruminator:capture` can draft them from the code'
+    : requirementsLine(root).replace(/^Ruminator: this repo keeps requirements in /, '').replace(/\.$/, '')));
+  const debt = git(root, ['grep', '--untracked', '-nE', SHORTCUT_GREP, '--', '.', ':(exclude)' + OUT], 15000);
+  const count = debt.status === 0 ? debt.stdout.split('\n').filter(Boolean).length : 0;
+  lines.push(`- **Shortcuts:** ${count}${count ? ' (`/ruminator:debt` lists them)' : ''}`);
+  lines.push('- **Team:** ' + (teamInstalled(root) ? 'installed for the team (`.claude/settings.json`)' : 'only on this machine'));
+  return lines.join('\n');
+}
+
 module.exports = {
+  teamInstalled, statusReport,
   guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, syncRefresh, fingerprint, copyMissing, docStore, NUDGE_CAP, TOOL_CAP_MS,
   graphifyKey, sharedKey, shareReadings, READINGS,
   OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, ensureGraphifyrc, ensureGraphifyignore, requirementDocs, requirementsLine, DOC_READER_ARGS, wantedDoc, ollamaSeesImages, acquireLock, releaseLock,
