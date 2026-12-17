@@ -1,0 +1,64 @@
+# Ruminator (R42, R43): what a model reads. Code is always read, for free.
+# Rules after this block win. Each doc or image read is a model call.
+# Images: only in design and doc folders.
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.svg
+!**/design/**
+!**/designs/**
+!**/mockup/**
+!**/mockups/**
+!**/wireframe/**
+!**/wireframes/**
+!**/screens/**
+!**/ux/**
+!**/diagram/**
+!**/diagrams/**
+!**/architecture/**
+!**/doc/**
+!**/docs/**
+# Not docs: licenses, changelogs, dependency lists, spreadsheets, templates.
+LICENSE*
+COPYING*
+NOTICE*
+CHANGELOG*
+HISTORY*
+requirements*.txt
+constraints*.txt
+CMakeLists.txt
+robots.txt
+*.xlsx
+*.j2
+*.jinja
+*.jinja2
+*.tpl
+# Test inputs: fixture folders whole, docs inside test folders.
+**/fixtures/
+**/__fixtures__/
+**/testdata/
+**/test-data/
+**/__snapshots__/
+**/test/**/*.md
+**/test/**/*.txt
+**/test/**/*.rst
+**/test/**/*.pdf
+**/test/**/*.docx
+**/tests/**/*.md
+**/tests/**/*.txt
+**/tests/**/*.rst
+**/tests/**/*.pdf
+**/tests/**/*.docx
+**/__tests__/**/*.md
+**/__tests__/**/*.txt
+**/__tests__/**/*.rst
+**/__tests__/**/*.pdf
+**/__tests__/**/*.docx
+**/spec/**/*.md
+**/spec/**/*.txt
+**/spec/**/*.rst
+**/spec/**/*.pdf
+**/spec/**/*.docx
+# End of Ruminator rules.

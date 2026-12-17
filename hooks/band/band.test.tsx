@@ -1,6 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { parseSprite } from './bull'
+
 const BAND = {
   plugin: 'ruminator',
   component: 'AbovePrompt',
@@ -70,14 +72,21 @@ test('the graph shows only while busy or after a failure (R57)', async ($, on) =
 
   files[status] = '{"state":"done","messages":["Refreshing the code graph failed: boom"]}'
   ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /failed: boom/ })).toBeDefined()
+  const failed = await ui.find({ type: 'Text', text: /failed: boom/ })
+  expect(failed?.props.wrap).toBe('truncate-end')
+  expect(failed?.props.maxLines).toBe(1)
   await ui.unmount()
 })
 
 test('the bull is half blocks in the terminal and an SVG elsewhere, chewing while Claude works (R58)', async ($, on) => {
   engine(on, {}, [])
   const term = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await term.find({ type: 'Text', text: /▀/ })).toBeDefined()
+  const cells = (await term.find({ type: 'Raster' }))?.props.cells as string
+  const words = new Uint32Array(Uint8Array.from(atob(cells), ch => ch.charCodeAt(0)).buffer)
+  expect(words.length).toBe(10 * 4 * 3)
+  // The left eye's cell: the head above, the eye below, both colors kept.
+  const eye = 3 * (10 + 2)
+  expect([words[eye], words[eye + 1], words[eye + 2]]).toEqual([0x2580, 0x8a4b2a, 0x111111])
   await term.unmount()
 
   const desk = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, isWorking: true } })
@@ -93,3 +102,17 @@ test('collapsed, the band is one line', async ($, on) => {
   expect(await ui.find({ type: 'Button', key: 'cmd-audit' })).toBeUndefined()
   await ui.unmount()
 })
+
+test('a hand-drawn sprite of any size and frame count is read; a broken one draws no bull (R60)', () => {
+  const ok = parseSprite('A #ff0000\nb #00FF00 leaf\n\nstill\nAb.\n...\n\nchew\n.bA\n...\nchew\nA..\n.b.\nchew\n...\nbbb\n')
+  expect(ok?.width).toBe(3)
+  expect(ok?.height).toBe(2)
+  expect(ok?.chew.length).toBe(3)
+  expect(ok?.palette.b).toBe('#00ff00')
+  expect(parseSprite('A #ff0000\nstill\nA\n')?.chew.length).toBe(1) // no chew: the still frame chews
+  expect(parseSprite('A #ff0000\nstill\nAZ\n')).toBeNull() // Z has no color
+  expect(parseSprite('A #ff0000\nstill\nAA\nchew\nA\n')).toBeNull() // frames differ in size
+  expect(parseSprite('A #ff0000\nchew\nA\n')).toBeNull() // no still frame
+  expect(parseSprite('A #ff0000\nstill\n' + 'A'.repeat(33) + '\n')).toBeNull() // wider than 32
+})
+

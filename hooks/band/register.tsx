@@ -2,7 +2,7 @@
 // with the team setup. The graph's state shows only while it is busy or after a failure.
 import type { EngineInterface, Register } from 'claude-code'
 
-import { CHEW, STILL, cells, svg } from './bull'
+import { SPRITE, raster, rows, svg } from './bull'
 
 const LEVELS = ['off', 'lite', 'full', 'ultra']
 const COMMANDS: readonly [string, string][] = [
@@ -104,7 +104,7 @@ export const register: Register = on => {
     const note = await graphNote($)
     lastNote = JSON.stringify(note)
     const working = busy || e.props.isWorking
-    const grid = working ? CHEW[frame % 2 === 0 ? 0 : 1] : STILL
+    const grid = SPRITE && (working ? SPRITE.chew[frame % SPRITE.chew.length] ?? SPRITE.still : SPRITE.still)
 
     const run = (command: string, args = '') =>
       $.command.run({ command: `ruminator:${command}`, args }).catch(() => $.ui.toast(`/ruminator:${command} is not available`))
@@ -120,44 +120,44 @@ export const register: Register = on => {
     const team = menu ? await teamInstalled($) : false
 
     // Collapsed or short of room: the mode and the graph's line only.
-    if (e.props.isCollapsed || e.props.maxRows < 4) {
+    if (e.props.isCollapsed || e.props.maxRows < Math.max(3, SPRITE ? rows(SPRITE) : 0)) {
       const line = (
-        <Box flexDirection="row" gap={1}>
+        <Box flexDirection="row" gap={1} width={e.surface === 'terminal' ? e.props.bodyColumns : undefined}>
           <Text color={current === 'off' ? undefined : 'suggestion'} dimColor={current === 'off'}>● ruminator {current}</Text>
-          {note && <Text color={note.warn ? 'warning' : undefined} dimColor={!note.warn}>{note.text}</Text>}
+          {note && <Text color={note.warn ? 'warning' : undefined} dimColor={!note.warn} wrap="truncate-end" maxLines={1}>{note.text}</Text>}
         </Box>
       )
       return below ? <Box flexDirection="column">{line}{below}</Box> : line
     }
 
     const alt = working ? 'Ruminator bull chewing' : 'Ruminator bull'
-    // The terminal has no Svg: half blocks there, the same pixels as an SVG everywhere else.
-    const bull = e.surface === 'terminal'
-      ? (
-        <Box key="bull" flexDirection="column">
-          {cells(grid).map((row, r) => (
-            <Text key={`r${r}`}>
-              {row.map((c, i) => <Text key={`c${i}`} color={c.fg} backgroundColor={c.bg}>{c.ch}</Text>)}
-            </Text>
-          ))}
-        </Box>
-      )
-      : (() => {
-        const { Svg } = $.ui.resolve(e)
-        return <Svg key="bull" source={svg(grid)} alt={alt} width={48} height={24} />
-      })()
+    // The terminal has no Svg: a Raster of half blocks there, the same pixels as an SVG everywhere else.
+    // No bull when sprite.ts holds no drawing the band can show.
+    const bull = !SPRITE || !grid
+      ? null
+      : e.surface === 'terminal'
+        ? (() => {
+          const { Raster } = $.ui.resolve(e)
+          return <Raster key="bull" columns={SPRITE.width} rows={rows(SPRITE)} cells={raster(SPRITE, grid)} />
+        })()
+        : (() => {
+          const { Svg } = $.ui.resolve(e)
+          return <Svg key="bull" source={svg(SPRITE, grid)} alt={alt} width={SPRITE.width * 3} height={SPRITE.height * 3} />
+        })()
 
+    // The terminal counts cells: bound the row so a long graph line is cut, never wrapped.
+    const width = e.surface === 'terminal' ? e.props.bodyColumns : undefined
     const mine = (
-      <Box flexDirection="row" alignItems="center" gap={2}>
+      <Box flexDirection="row" alignItems="center" gap={2} width={width}>
         {bull}
-        <Box flexDirection="column">
+        <Box flexDirection="column" flexShrink={1}>
           <Box flexDirection="row" gap={1}>
             {LEVELS.map(l => (
               <Button key={`mode-${l}`} plain onPress={() => setLevel(l)}>
                 {l === current ? <Text color="suggestion" bold>● {l}</Text> : <Text dimColor>{l}</Text>}
               </Button>
             ))}
-            {note && <Text color={note.warn ? 'warning' : undefined} dimColor={!note.warn}>  {note.text}</Text>}
+            {note && <Text color={note.warn ? 'warning' : undefined} dimColor={!note.warn} wrap="truncate-end" maxLines={1}>  {note.text}</Text>}
           </Box>
           <Box flexDirection="row" gap={1}>
             {COMMANDS.map(([label, command]) => (

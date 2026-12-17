@@ -1,1 +1,2 @@
-.abomasus/
+.abomasus/*
+!.abomasus/readings/

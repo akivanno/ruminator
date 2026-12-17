@@ -1,0 +1,3 @@
+# Ruminator: read HTML with the Vue parser, so its scripts are in the graph for free.
+language.html=.vue
+language.htm=.vue

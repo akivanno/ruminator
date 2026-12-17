@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bull sprite editor</title>
+<meta name="claude:search" content="A pixel art editor for the small 8-bit bull face in the Ruminator band above the Claude Code prompt. Paint pixels on a grid with a palette, draw a resting frame and chewing frames, watch the chewing animation, and copy the result as a sprite file to paste into the plugin. Looks like a retro sprite editor on a dark barn-brown ground.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2e6cc,#1d130d);--panel:light-dark(#fffaf0,#2a1c14);--ink:light-dark(#2b1a10,#f3e6cf);--dim:light-dark(#6b5444,#b8a58f);--line:light-dark(#d8c6a4,#4a3424);--accent:light-dark(#7a5a08,#e0b84a);--on:light-dark(#fffaf0,#1d130d);--chk1:#b4a892;--chk2:#a69a84;--err:light-dark(#a3261a,#ff8a7a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(16px,3vw,32px) max(4vw,16px);max-width:1240px;margin:0 auto}
+h1{font:400 clamp(32px,5vw,48px)/1.05 Silkscreen,monospace;margin:0 0 8px}
+h2{font:400 18px/1.2 Silkscreen,monospace;margin:0 0 10px}
+p{margin:0;max-width:70ch}
+.lede{color:var(--dim)}
+code{font:14px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:24px;padding-top:0}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+aside{display:grid;gap:16px;align-content:start}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button[aria-pressed=true],button.main{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px}
+input[type=number]{width:5.5em}
+input[type=color]{width:44px;padding:2px;cursor:pointer}
+label{color:var(--dim);font-size:14px}
+#wrap{margin-top:12px;touch-action:none}
+#cv{display:block;cursor:crosshair;image-rendering:pixelated;border-radius:4px}
+.sep{width:1px;align-self:stretch;background:var(--line)}
+.previews{display:flex;gap:16px;flex-wrap:wrap;align-items:end}
+.previews figure{margin:0}
+.previews canvas{display:block;image-rendering:pixelated;background:#1e1e1e;border-radius:6px;padding:6px}
+#pv-light{background:#fafafa;border:1px solid var(--line)}
+figcaption{font-size:14px;color:var(--dim)}
+#pal{display:grid;gap:6px}
+.sw{display:grid;grid-template-columns:44px 44px minmax(0,1fr) 44px;gap:6px;align-items:center}
+.sw .pick{padding:0;font:400 14px Silkscreen,monospace}
+.sw .pick[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:1px}
+#frames{display:flex;flex-wrap:wrap;gap:8px}
+#frames button{padding:6px;display:grid;justify-items:center;gap:4px;min-width:72px}
+#frames canvas{image-rendering:pixelated;background:#a69a84}
+textarea{width:100%;min-height:220px;font:14px/1.4 ui-monospace,Consolas,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;resize:vertical}
+#io{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+@media(max-width:860px){#io{grid-template-columns:minmax(0,1fr)}}
+#msg{min-height:1.5em;font-size:14px}
+#msg.err{color:var(--err)}
+.note{font-size:14px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>Bull editor</h1>
+  <p class="lede">Draw the bull's face that sits in Ruminator's band. One still frame for when Claude is idle, chewing frames for when it works. When you like it, press <b>Copy sprite.ts</b> and paste it over <code>hooks/band/sprite.ts</code>.</p>
+</header>
+
+<main class="band">
+  <section class="card" aria-label="Canvas">
+    <div class="row" role="toolbar" aria-label="Tools">
+      <button id="t-pen" data-tool="pen" title="Pen (P)">Pen</button>
+      <button id="t-fill" data-tool="fill" title="Fill (F)">Fill</button>
+      <button id="t-pick" data-tool="pick" title="Pick a color from the drawing (I)">Pick</button>
+      <span class="sep"></span>
+      <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+      <span class="sep"></span>
+      <button id="sl" aria-label="Move drawing left">←</button>
+      <button id="sr" aria-label="Move drawing right">→</button>
+      <button id="su" aria-label="Move drawing up">↑</button>
+      <button id="sd" aria-label="Move drawing down">↓</button>
+      <label class="row"><input type="checkbox" id="allf" checked style="min-height:auto"> all frames</label>
+      <label class="row"><input type="checkbox" id="onion" checked style="min-height:auto"> show still frame under chewing</label>
+    </div>
+    <div id="wrap"><canvas id="cv" aria-label="Pixel grid of the current frame"></canvas></div>
+    <p class="note" id="info"></p>
+  </section>
+
+  <aside>
+    <section class="card">
+      <h2>Preview</h2>
+      <div class="previews">
+        <figure><canvas id="pv-still"></canvas><figcaption>Idle</figcaption></figure>
+        <figure><canvas id="pv-chew"></canvas><figcaption>Working</figcaption></figure>
+        <figure><canvas id="pv-light"></canvas><figcaption>Light terminal</figcaption></figure>
+        <figure><canvas id="pv-big"></canvas><figcaption>Working, 2×</figcaption></figure>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Frames</h2>
+      <div id="frames"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="addf">Add chew frame</button>
+        <button id="delf">Delete frame</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Colors</h2>
+      <div id="pal"></div>
+      <div class="row" style="margin-top:10px"><button id="addc">Add color</button></div>
+    </section>
+    <section class="card">
+      <h2>Size</h2>
+      <div class="row">
+        <label for="w">Width</label><input type="number" id="w" min="1" max="32">
+        <label for="h">Height</label><input type="number" id="h" min="1" max="16">
+      </div>
+      <p class="note" style="margin-top:8px">Up to 32 × 16 pixels. Two pixel rows make one row of the band in the terminal.</p>
+    </section>
+  </aside>
+</main>
+
+<section class="band" id="io">
+  <div class="card">
+    <h2>Copy into the plugin</h2>
+    <div class="row" style="margin-bottom:10px"><button class="main" id="copy">Copy sprite.ts</button><span id="copied" class="note" role="status"></span></div>
+    <textarea id="out" readonly aria-label="sprite.ts contents"></textarea>
+  </div>
+  <div class="card">
+    <h2>Load a drawing</h2>
+    <p class="note" style="margin-bottom:10px">Paste a sprite.ts (or just its drawing) to keep working on it.</p>
+    <textarea id="in" aria-label="Sprite to load" placeholder="Paste sprite.ts here"></textarea>
+    <div class="row" style="margin-top:10px"><button id="load">Load</button><button id="reset">Back to the original face</button></div>
+    <p id="msg" role="status"></p>
+  </div>
+</section>
+
+<script>
+{
+const ORIGINAL = `H #efe3c2 horn
+T #a8936a horn tip
+B #8a4b2a head
+K #5a2e18 ear
+E #111111 eye
+M #d29a72 muzzle
+N #3a1f12 nostril
+Y #d9b13b nose ring
+G #58b947 cud
+
+still
+T........T
+HH.BBBB.HH
+.HBBBBBBH.
+KBEBBBBEBK
+.BBBBBBBB.
+..MMMMMM..
+..MNMMNM..
+...MYYM...
+
+chew
+T........T
+HH.BBBB.HH
+.HBBBBBBH.
+KBEBBBBEBK
+.BBBBBBBB.
+..MMMMMM..
+.GMNMMNM..
+..MYYM....
+
+chew
+T........T
+HH.BBBB.HH
+.HBBBBBBH.
+KBEBBBBEBK
+.BBBBBBBB.
+..MMMMMM..
+..MNMMNMG.
+....MYYM..`;
+const MAXW = 32, MAXH = 16, KEYS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', CHEW_MS = 350, STORE = 'ruminator-bull-face-v2';
+const HEAD = `// Ruminator's bull's face, drawn by hand (R60). Draw it in tools/bull-editor.html and paste its "Copy sprite.ts" over this whole file.
+//
+// Colors: one per line, a letter, its color, and a name if you like.
+// Frames: "still" (Claude is idle), then one "chew" per frame of chewing (Claude is working).
+// One letter per pixel, '.' is empty. Every frame the same size, at most 32 x 16 pixels;
+// two pixel rows make one row of the band in the terminal.
+`;
+const $ = id => document.getElementById(id);
+
+// The same rules as hooks/band/bull.ts parseSprite, with a reason when a drawing is refused.
+function parse(text) {
+  const tick = /`([\s\S]*)`/.exec(text);
+  if (tick) text = tick[1];
+  const pal = [], frames = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const l = raw.trim();
+    if (!l || l.startsWith('//')) continue;
+    const c = /^([A-Za-z0-9])\s+(#[0-9a-fA-F]{6})\b\s*(.*)$/.exec(l);
+    if (c) pal.push({ k: c[1], c: c[2].toLowerCase(), n: c[3] });
+    else if (/^(still|chew)$/.test(l)) frames.push({ kind: l, px: [] });
+    else if (/^[.A-Za-z0-9]+$/.test(l) && frames.length) frames[frames.length - 1].px.push([...l]);
+    else throw new Error(`This line is not a color, a frame name or a row of pixels: ${l.slice(0, 40)}`);
+  }
+  const still = frames.find(f => f.kind === 'still');
+  if (!still) throw new Error('There is no "still" frame.');
+  const h = still.px.length, w = still.px[0]?.length || 0;
+  if (!w || w > MAXW || h > MAXH) throw new Error(`The still frame is ${w} × ${h}; it must be 1 to 32 wide and 1 to 16 tall.`);
+  const known = new Set(pal.map(p => p.k));
+  for (const f of frames) {
+    if (f.px.length !== h || f.px.some(r => r.length !== w)) throw new Error('Every frame must be the same size as the still frame.');
+    const bad = f.px.flat().find(ch => ch !== '.' && !known.has(ch));
+    if (bad) throw new Error(`The letter ${bad} is drawn but has no color.`);
+  }
+  // Still first, then the chewing frames in order.
+  return { w, h, pal, frames: [still, ...frames.filter(f => f.kind === 'chew')], cur: 0, color: pal[0]?.k || '.', tool: 'pen', };
+}
+
+function serialize(s) {
+  const clean = n => n.replace(/[^\w \-]/g, '').trim();
+  const body = [
+    ...s.pal.map(p => `${p.k} ${p.c}${clean(p.n) ? ' ' + clean(p.n) : ''}`), '',
+    ...s.frames.flatMap(f => [f.kind, ...f.px.map(r => r.join('')), '']),
+  ].join('\n');
+  return HEAD + 'export default `\n' + body + '`\n';
+}
+
+let S;
+const undo = [], redo = [];
+const snap = () => JSON.stringify(S);
+function remember() { undo.push(snap()); if (undo.length > 200) undo.shift(); redo.length = 0; }
+function restore(json) { const keep = { cur: S.cur, tool: S.tool }; S = JSON.parse(json); S.cur = Math.min(keep.cur, S.frames.length - 1); S.tool = keep.tool; }
+
+const colorOf = k => S.pal.find(p => p.k === k)?.c;
+const frame = () => S.frames[S.cur];
+
+// ---- drawing ----
+// Canvas needs a resolved color; a custom property still holds light-dark(), so read it through an element.
+const probe = document.createElement('i'); probe.hidden = true; document.body.append(probe);
+function css(name) { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; }
+function paintFrame(ctx, f, x0, y0, cell, alpha = 1) {
+  ctx.globalAlpha = alpha;
+  f.px.forEach((r, y) => r.forEach((ch, x) => { const c = colorOf(ch); if (c) { ctx.fillStyle = c; ctx.fillRect(x0 + x * cell, y0 + y * cell, cell, cell); } }));
+  ctx.globalAlpha = 1;
+}
+function drawGrid() {
+  const cv = $('cv'), avail = $('wrap').clientWidth;
+  const cell = Math.max(6, Math.floor(Math.min(avail / S.w, 560 / S.h, 48)));
+  const dpr = devicePixelRatio || 1;
+  cv.width = S.w * cell * dpr; cv.height = S.h * cell * dpr;
+  cv.style.width = S.w * cell + 'px'; cv.style.height = S.h * cell + 'px';
+  cv.dataset.cell = cell;
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const c1 = css('--chk1'), c2 = css('--chk2');
+  for (let y = 0; y < S.h; y++) for (let x = 0; x < S.w; x++) { ctx.fillStyle = (x + y) % 2 ? c1 : c2; ctx.fillRect(x * cell, y * cell, cell, cell); }
+  if (S.cur > 0 && $('onion').checked) paintFrame(ctx, S.frames[0], 0, 0, cell, 0.3);
+  paintFrame(ctx, frame(), 0, 0, cell);
+  ctx.strokeStyle = css('--line'); ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = 0; x <= S.w; x++) { ctx.moveTo(x * cell + .5, 0); ctx.lineTo(x * cell + .5, S.h * cell); }
+  for (let y = 0; y <= S.h; y++) { ctx.moveTo(0, y * cell + .5); ctx.lineTo(S.w * cell, y * cell + .5); }
+  ctx.stroke();
+}
+function drawSmall(cv, f, scale) {
+  const dpr = devicePixelRatio || 1;
+  cv.width = S.w * scale * dpr; cv.height = S.h * scale * dpr;
+  cv.style.width = S.w * scale + 'px'; cv.style.height = S.h * scale + 'px';
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, S.w * scale, S.h * scale);
+  paintFrame(ctx, f, 0, 0, scale);
+}
+let tick = 0;
+const chews = () => S.frames.length > 1 ? S.frames.slice(1) : [S.frames[0]];
+function drawPreviews() {
+  drawSmall($('pv-still'), S.frames[0], 3);
+  const f = chews()[tick % chews().length];
+  drawSmall($('pv-chew'), f, 3);
+  drawSmall($('pv-light'), f, 3);
+  drawSmall($('pv-big'), f, 6);
+}
+function drawFrames() {
+  const box = $('frames');
+  box.innerHTML = S.frames.map((f, i) => `<button data-i="${i}" aria-pressed="${i === S.cur}"><canvas></canvas><span>${i ? 'Chew ' + i : 'Still'}</span></button>`).join('');
+  box.querySelectorAll('canvas').forEach((cv, i) => drawSmall(cv, S.frames[i], 3));
+  $('delf').disabled = S.cur === 0;
+}
+function drawPalette() {
+  const rows = [`<div class="sw"><button class="pick" data-k="." aria-pressed="${S.color === '.'}" title="Empty">·</button><span></span><span class="note">Eraser (empty)</span><span></span></div>`]
+    .concat(S.pal.map((p, i) => `<div class="sw">
+      <button class="pick" data-k="${p.k}" aria-pressed="${S.color === p.k}" style="background:${p.c};color:${contrast(p.c)}" aria-label="Paint with ${p.k}">${p.k}</button>
+      <input type="color" data-i="${i}" value="${p.c}" aria-label="Color of ${p.k}">
+      <input type="text" data-n="${i}" value="" aria-label="Name of ${p.k}" placeholder="name">
+      <button data-del="${i}" aria-label="Remove ${p.k}" title="Remove; its pixels become empty">✕</button></div>`));
+  $('pal').innerHTML = rows.join('');
+  $('pal').querySelectorAll('[data-n]').forEach(el => { el.value = S.pal[+el.dataset.n].n; });
+  $('addc').disabled = S.pal.length >= KEYS.length;
+}
+function contrast(hex) { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8 & 255) * 587) + (n & 255) * 114) / 1000 > 140 ? '#111' : '#fff'; }
+function drawTools() {
+  for (const t of ['pen', 'fill', 'pick']) $('t-' + t).setAttribute('aria-pressed', S.tool === t);
+  $('undo').disabled = !undo.length; $('redo').disabled = !redo.length;
+  $('w').value = S.w; $('h').value = S.h;
+  const used = new Set(S.frames.flatMap(f => f.px.flat())); used.delete('.');
+  $('info').textContent = `${S.w} × ${S.h} pixels, ${Math.ceil(S.h / 2)} rows of the band in the terminal · ${S.frames.length - 1} chewing frame${S.frames.length === 2 ? '' : 's'} · ${used.size} colors used`;
+}
+function render(all = true) {
+  drawGrid(); drawPreviews(); drawTools();
+  if (all) { drawFrames(); drawPalette(); }
+  $('out').value = serialize(S);
+  try { localStorage.setItem(STORE, snap()); } catch {}
+}
+
+// ---- editing ----
+function cellAt(e) { const cv = $('cv'), r = cv.getBoundingClientRect(), c = +cv.dataset.cell; return [Math.floor((e.clientX - r.left) / c), Math.floor((e.clientY - r.top) / c)]; }
+function fill(x, y) {
+  const px = frame().px, from = px[y][x], to = S.color;
+  if (from === to) return;
+  const stack = [[x, y]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    if (a < 0 || b < 0 || a >= S.w || b >= S.h || px[b][a] !== from) continue;
+    px[b][a] = to; stack.push([a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]);
+  }
+}
+let down = false, last = '';
+function apply(e, first) {
+  const [x, y] = cellAt(e);
+  if (x < 0 || y < 0 || x >= S.w || y >= S.h) return;
+  if (S.tool === 'pick') { if (first) { S.color = frame().px[y][x]; S.tool = 'pen'; render(); } return; }
+  if (S.tool === 'fill') { if (first) { remember(); fill(x, y); render(); } return; }
+  if (first) remember();
+  if (`${x},${y}` === last && !first) return;
+  last = `${x},${y}`;
+  // Right button erases.
+  frame().px[y][x] = e.buttons === 2 ? '.' : S.color;
+  drawGrid(); drawPreviews();
+}
+$('cv').addEventListener('pointerdown', e => { down = true; last = ''; $('cv').setPointerCapture(e.pointerId); apply(e, true); });
+$('cv').addEventListener('pointermove', e => { if (down && S.tool === 'pen') apply(e, false); });
+$('cv').addEventListener('pointerup', () => { if (down) { down = false; render(); } });
+$('cv').addEventListener('contextmenu', e => e.preventDefault());
+
+function step(from, to) { if (!from.length) return; to.push(snap()); restore(from.pop()); render(); }
+$('undo').onclick = () => step(undo, redo);
+$('redo').onclick = () => step(redo, undo);
+for (const t of ['pen', 'fill', 'pick']) $('t-' + t).onclick = () => { S.tool = t; drawTools(); };
+addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea')) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); step(e.shiftKey ? redo : undo, e.shiftKey ? undo : redo); }
+  else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); step(redo, undo); }
+  else if (!e.ctrlKey && !e.metaKey && ({ p: 'pen', f: 'fill', i: 'pick' })[k]) { S.tool = ({ p: 'pen', f: 'fill', i: 'pick' })[k]; drawTools(); }
+});
+
+function shift(dx, dy) {
+  remember();
+  for (const f of $('allf').checked ? S.frames : [frame()]) {
+    f.px = Array.from({ length: S.h }, (_, y) => Array.from({ length: S.w }, (_, x) => f.px[y - dy]?.[x - dx] ?? '.'));
+  }
+  render();
+}
+$('sl').onclick = () => shift(-1, 0); $('sr').onclick = () => shift(1, 0);
+$('su').onclick = () => shift(0, -1); $('sd').onclick = () => shift(0, 1);
+$('onion').onchange = () => drawGrid();
+
+$('frames').onclick = e => { const b = e.target.closest('[data-i]'); if (b) { S.cur = +b.dataset.i; render(); } };
+$('addf').onclick = () => { remember(); S.frames.push({ kind: 'chew', px: frame().px.map(r => [...r]) }); S.cur = S.frames.length - 1; render(); };
+$('delf').onclick = () => { if (!S.cur) return; remember(); S.frames.splice(S.cur, 1); S.cur = Math.min(S.cur, S.frames.length - 1); render(); };
+
+$('pal').onclick = e => {
+  const pick = e.target.closest('.pick'), del = e.target.closest('[data-del]');
+  if (pick) { S.color = pick.dataset.k; if (S.tool === 'pick') S.tool = 'pen'; render(); }
+  if (del) {
+    remember();
+    const k = S.pal.splice(+del.dataset.del, 1)[0].k;
+    for (const f of S.frames) f.px = f.px.map(r => r.map(ch => ch === k ? '.' : ch));
+    if (S.color === k) S.color = '.';
+    render();
+  }
+};
+$('pal').addEventListener('input', e => {
+  if (e.target.dataset.i) { S.pal[+e.target.dataset.i].c = e.target.value; e.target.previousElementSibling.style.background = e.target.value; render(false); }
+  if (e.target.dataset.n) { S.pal[+e.target.dataset.n].n = e.target.value; $('out').value = serialize(S); try { localStorage.setItem(STORE, snap()); } catch {} }
+});
+$('pal').addEventListener('change', e => { if (e.target.type === 'color') drawPalette(); });
+$('addc').onclick = () => {
+  const k = [...KEYS].find(ch => !S.pal.some(p => p.k === ch));
+  if (!k) return;
+  remember(); S.pal.push({ k, c: '#7f7f7f', n: '' }); S.color = k; render();
+};
+
+function resize() {
+  const w = Math.max(1, Math.min(MAXW, Math.round(+$('w').value || S.w)));
+  const h = Math.max(1, Math.min(MAXH, Math.round(+$('h').value || S.h)));
+  if (w === S.w && h === S.h) { drawTools(); return; }
+  remember();
+  for (const f of S.frames) f.px = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => f.px[y]?.[x] ?? '.'));
+  S.w = w; S.h = h; render();
+}
+$('w').onchange = resize; $('h').onchange = resize;
+
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('out').value); $('copied').textContent = 'Copied. Paste it over hooks/band/sprite.ts.'; }
+  catch { $('out').select(); $('copied').textContent = 'Selected: press Ctrl+C to copy.'; }
+};
+$('load').onclick = () => {
+  try { const next = parse($('in').value); remember(); S = next; $('msg').className = ''; $('msg').textContent = 'Loaded.'; render(); }
+  catch (err) { $('msg').className = 'err'; $('msg').textContent = err.message; }
+};
+$('reset').onclick = () => { remember(); S = parse(ORIGINAL); $('msg').className = ''; $('msg').textContent = 'Back to the original face (Undo brings your drawing back).'; render(); };
+
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+setInterval(() => { if (!still.matches) { tick++; drawPreviews(); } }, CHEW_MS);
+new ResizeObserver(() => drawGrid()).observe($('wrap'));
+
+function start(data) {
+  let saved = data && data.frames ? data : null;
+  if (!saved) try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch {}
+  S = saved && saved.frames ? saved : parse(ORIGINAL);
+  render();
+}
+window.claude?.hot?.snapshot(() => S);
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

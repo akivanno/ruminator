@@ -427,12 +427,19 @@ async function readDocs(root, messages, onStart, damaged) {
       if (store) copyMissing(store, local);
       shareReadings(root, 'in');
     }
-    const extract = await runGraphify(root, ['extract', '.', '--backend', backend, ...(damaged ? ['--force'] : [])], EXTRACT_CAP_MS, extraEnv);
+    const args = ['extract', '.', '--backend', backend, ...(damaged ? ['--force'] : [])];
+    const started = Date.now();
+    let extract = await runGraphify(root, args, EXTRACT_CAP_MS, extraEnv);
+    // A chunk that failed once (a model hiccup) fails the whole run; the chunks that worked are cached,
+    // so one retry reads only what failed (R59).
+    const left = EXTRACT_CAP_MS - (Date.now() - started);
+    if (extract.code !== 0 && !extract.timedOut && left > 60 * 1000) extract = await runGraphify(root, args, left, extraEnv);
     if (store) copyMissing(local, store);
     shareReadings(root, 'out', { images: backend === 'claude-cli' || extraEnv.GRAPHIFY_OLLAMA_VISION === '1' });
     if (extract.code !== 0) {
       messages.push(extract.timedOut ? 'Reading docs took over 20 minutes and was stopped; it resumes next session.'
-        : 'Reading docs failed: ' + lastLine(extract.out));
+        : /incomplete|partial/i.test(extract.out) ? 'Reading docs failed for some files; they are retried next session.'
+          : 'Reading docs failed: ' + lastLine(extract.out).slice(0, 160));
     }
   }
 }
