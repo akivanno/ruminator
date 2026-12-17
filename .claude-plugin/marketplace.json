@@ -1,0 +1,14 @@
+{
+  "name": "ruminator",
+  "description": "Ruminator, a Claude Code plugin: lazy senior dev mode with a self-building knowledge graph of your code and docs.",
+  "owner": {
+    "name": "Leonardo Vannini"
+  },
+  "plugins": [
+    {
+      "name": "ruminator",
+      "source": "./",
+      "description": "Lazy senior dev mode with a self-building knowledge graph of your code and docs. Built on ponytail and graphify."
+    }
+  ]
+}
