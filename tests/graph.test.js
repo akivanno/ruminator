@@ -441,4 +441,5 @@ test('gathering into docs/requirements keeps the IDs and never frees a moved doc
   assert.deepEqual(req.docs, ['docs/requirements/README.md', 'docs/requirements/billing.md', 'docs/requirements/setup.md']);
   assert.equal(check(), before, 'same IDs after the move');
   assert.equal(req.next, 'R8', 'R7, deleted before the move, stays taken');
+  assert.match(lib.requirementsLine(root), /requirements in docs\/requirements\/ \(3 files\) \(3 numbered lines/);
 });

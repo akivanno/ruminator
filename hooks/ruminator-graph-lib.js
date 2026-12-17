@@ -532,9 +532,13 @@ function requirementDocs(root) {
 function requirementsLine(root, { withCheck = false } = {}) {
   const req = requirementDocs(root);
   if (!req) return null;
-  const more = req.docs.length > 5 ? ` and ${req.docs.length - 5} more` : '';
+  const dirs = new Set(req.docs.map(d => path.posix.dirname(d)));
+  const [dir] = dirs;
+  const where = req.docs.length > 1 && dirs.size === 1 && dir !== '.'
+    ? `${dir}/ (${req.docs.length} files)` // one folder: name it, not every file (R54)
+    : req.docs.slice(0, 5).join(', ') + (req.docs.length > 5 ? ` and ${req.docs.length - 5} more` : '');
   const ids = req.next ? `${req.numbered} numbered lines; next free ID ${req.next}, never used on any branch` : 'not numbered';
-  let line = `Ruminator: this repo keeps requirements in ${req.docs.slice(0, 5).join(', ')}${more} (${ids}).`;
+  let line = `Ruminator: this repo keeps requirements in ${where} (${ids}).`;
   if (withCheck && req.ids.length) {
     const twice = [...new Set(req.ids.filter((id, i) => req.ids[i + 1] === id))];
     line += ` ID check: ${req.ids.length} IDs, checksum ${sha(req.ids.join(',')).slice(0, 8)}` +
