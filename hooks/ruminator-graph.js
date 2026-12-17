@@ -23,8 +23,9 @@ function onSessionStart(data) {
   if (root) {
     try {
       const ignore = lib.ensureGitignore(root);
-      if (ignore === 'added') lines.push(`Ruminator added ${lib.OUT}/ to .gitignore in this repo; mention it to the user once.`);
+      if (ignore === 'added') lines.push(`Ruminator set .gitignore in this repo: ${lib.OUT}/readings/ (doc readings shared with the team through git, so nobody pays to read the same doc twice) is committed, the rest of ${lib.OUT}/ stays on this machine. Mention it to the user once.`);
       if (ignore === 'tracked') lines.push(`Ruminator: ${lib.OUT}/ is committed in this repo, so .gitignore was left alone.`);
+      if (ignore === 'blocked') lines.push(`Ruminator: another ignore rule (global, or .git/info/exclude) hides ${lib.OUT}/readings/, so doc readings are not shared with the team. Tell the user once.`);
     } catch (e) {
       lines.push(`Ruminator could not update .gitignore: ${e.message}`);
     }

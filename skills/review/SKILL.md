@@ -39,6 +39,7 @@ With no graph, grep every caller as below.
 - A branch that is not checked out: review it in place with
   `git diff origin/<default>...origin/<branch>` and `git show`, without
   switching to it.
+- Skip files in `.abomasus/readings/`: generated doc readings, not code.
 - Read the diff, then the code it touches: callers of every changed function,
   the functions it calls, the tests, the README.
 - Trace the real flow: where data comes in, what is stored, what goes out.

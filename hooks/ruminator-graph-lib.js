@@ -40,17 +40,31 @@ function projectRoot(cwd) {
   return r.status === 0 && r.stdout.trim() ? path.resolve(r.stdout.trim()) : null;
 }
 
-// 'tracked' (team commits the graph: leave it), 'ignored' (nothing to do) or 'added'.
+// Doc readings are committed (R31); the rest of .abomasus/ is this machine's own.
+const IGNORE_LINES = [OUT + '/*', '!' + OUT + '/readings/'];
+
+// 'tracked' (the team commits the whole graph: leave it), 'ignored' (already right), 'added' (fixed
+// now), or 'blocked' (another ignore rule, such as .git/info/exclude, hides the readings).
 function ensureGitignore(root) {
-  const tracked = git(root, ['ls-files', '--', OUT]);
+  const tracked = git(root, ['ls-files', '--', OUT + '/graph.json']);
   if (tracked.status === 0 && tracked.stdout.trim()) return 'tracked';
-  if (git(root, ['check-ignore', '-q', OUT + '/']).status === 0) return 'ignored';
+  const ignored = p => git(root, ['check-ignore', '-q', '--', p]).status === 0;
+  const right = () => ignored(OUT + '/graph.json') && !ignored(OUT + '/readings/p0/00/00.json');
+  if (right()) return 'ignored';
   const file = path.join(root, '.gitignore');
   let current = '';
   try { current = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  const sep = current && !current.endsWith('\n') ? '\n' : '';
-  fs.appendFileSync(file, sep + OUT + '/\n');
-  return 'added';
+  const eol = current.includes('\r\n') ? '\r\n' : '\n';
+  const lines = current ? current.split(/\r?\n/) : [];
+  // Earlier Ruminator versions ignored the whole folder.
+  const old = lines.findIndex(l => [OUT, OUT + '/', '/' + OUT, '/' + OUT + '/'].includes(l.trim()));
+  if (old !== -1) lines.splice(old, 1, ...IGNORE_LINES);
+  else {
+    if (lines.length && lines[lines.length - 1] === '') lines.pop();
+    lines.push(...IGNORE_LINES, '');
+  }
+  fs.writeFileSync(file, lines.join(eol));
+  return right() ? 'added' : 'blocked';
 }
 
 // graphify 0.9.130's doc, paper, image and office types: the files a doc read looks at.
@@ -90,6 +104,14 @@ function docStore(root) {
   return r.status === 0 && r.stdout.trim() ? path.join(path.resolve(root, r.stdout.trim()), 'ruminator', 'semantic') : null;
 }
 
+// Copy, then rename: another worktree's worker may be copying the same file at the same time.
+function copyAtomic(src, dst) {
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  const tmp = dst + '.' + process.pid + '.tmp';
+  fs.copyFileSync(src, tmp);
+  fs.renameSync(tmp, dst);
+}
+
 // Copies cache entries missing in `to`. Entries are named by content hash, so an existing name is the same reading.
 function copyMissing(from, to) {
   let entries;
@@ -100,15 +122,68 @@ function copyMissing(from, to) {
     const dst = path.join(to, e.name);
     if (e.isDirectory()) copied += copyMissing(src, dst);
     else if (e.name.endsWith('.json') && !fs.existsSync(dst)) {
-      fs.mkdirSync(to, { recursive: true });
-      // Copy, then rename: another worktree's worker may be copying the other way at the same time.
-      const tmp = dst + '.' + process.pid + '.tmp';
-      fs.copyFileSync(src, tmp);
-      fs.renameSync(tmp, dst);
+      copyAtomic(src, dst);
       copied++;
     }
   }
   return copied;
+}
+
+// --- Doc readings shared through git (R31) ---------------------------------------------------
+// Committed in .abomasus/readings/, so a doc read once on any machine is never paid for again
+// by a teammate, a fresh clone or another branch that has the same doc.
+const READINGS = path.join(OUT, 'readings');
+const sha = (...parts) => parts.reduce((h, p) => h.update(p), crypto.createHash('sha256')).digest('hex');
+const FRONT_MATTER = /^---[ \t]*\r?$/m;
+
+// graphify 0.9.130's key for a doc reading (cache.file_hash): SHA-256 of the bytes (front matter
+// stripped from .md), a zero byte, then the path from the repo root. Line endings count.
+function graphifyKey(raw, rel) {
+  if (rel.endsWith('.md')) {
+    const text = raw.toString('utf8');
+    const open = new RegExp(FRONT_MATTER.source, 'my').exec(text);
+    const close = open && new RegExp(FRONT_MATTER.source, 'mg');
+    if (close) close.lastIndex = open.index + open[0].length;
+    const end = close && close.exec(text);
+    if (end) raw = Buffer.from(text.slice(end.index + 3), 'utf8');
+  }
+  return sha(raw, Buffer.from([0]), rel);
+}
+
+// Ruminator's key: line endings folded to LF, so a doc checked out with CRLF on Windows and LF
+// on a Mac finds the same shared reading.
+function sharedKey(raw, rel) {
+  return sha(Buffer.from(raw.toString('latin1').replace(/\r\n/g, '\n'), 'latin1'), Buffer.from([0]), rel);
+}
+
+function docFiles(root) {
+  const r = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.', ':(exclude)' + OUT], 15000);
+  return r.status === 0 ? [...new Set(r.stdout.split('\0'))].filter(f => DOC_FILE.test(f)) : [];
+}
+
+// Moves readings between graphify's cache (keyed by its own key) and the shared folder (keyed by
+// ours), for the docs in this checkout. 'out' after a doc read, 'in' before one. Returns the count.
+// shortcut: readings of deleted or changed docs are never pruned; prune when the folder passes ~10 MB.
+function shareReadings(root, direction) {
+  const cache = path.join(root, OUT, 'cache', 'semantic');
+  const shared = path.join(root, READINGS);
+  const [fromDir, toDir] = direction === 'out' ? [cache, shared] : [shared, cache];
+  let prompts;
+  try { prompts = fs.readdirSync(fromDir).filter(n => /^p\w+$/.test(n)); } catch (_) { return 0; }
+  let moved = 0;
+  for (const rel of docFiles(root)) {
+    let raw;
+    try { raw = fs.readFileSync(path.join(root, rel)); } catch (_) { continue; }
+    const g = graphifyKey(raw, rel);
+    const ours = sharedKey(raw, rel);
+    const [fromKey, toKey] = direction === 'out' ? [g, ours] : [ours, g];
+    for (const p of prompts) {
+      const src = path.join(fromDir, p, fromKey.slice(0, 2), fromKey + '.json');
+      const dst = path.join(toDir, p, toKey.slice(0, 2), toKey + '.json');
+      if (fs.existsSync(src) && !fs.existsSync(dst)) { copyAtomic(src, dst); moved++; }
+    }
+  }
+  return moved;
 }
 
 function pidAlive(pid) {
@@ -244,9 +319,13 @@ async function readDocs(root, messages, onStart, damaged) {
     // brings back only part of the doc nodes, so that one run re-reads every doc.
     const local = path.join(root, OUT, 'cache', 'semantic');
     const store = docStore(root);
-    if (store && !damaged) copyMissing(store, local);
+    if (!damaged) {
+      if (store) copyMissing(store, local);
+      shareReadings(root, 'in');
+    }
     const extract = await runGraphify(root, ['extract', '.', '--backend', backend, ...(damaged ? ['--force'] : [])], EXTRACT_CAP_MS, extraEnv);
     if (store) copyMissing(local, store);
+    shareReadings(root, 'out');
     if (extract.code !== 0) {
       messages.push(extract.timedOut ? 'Reading docs took over 20 minutes and was stopped; it resumes next session.'
         : 'Reading docs failed: ' + lastLine(extract.out));
@@ -476,6 +555,7 @@ function rewriteHint(text) {
 
 module.exports = {
   guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, syncRefresh, fingerprint, copyMissing, docStore, NUDGE_CAP, TOOL_CAP_MS,
+  graphifyKey, sharedKey, shareReadings, READINGS,
   OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, acquireLock, releaseLock,
   readStatus, writeStatus, graphNodes, worker, leftovers, markSeen, pendingReport, reportedPath, STALE_LOCK_MS,
 };

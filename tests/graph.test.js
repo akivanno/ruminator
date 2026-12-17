@@ -31,12 +31,22 @@ test('graph only inside git repos (R29)', () => {
   assert.equal(lib.projectRoot(path.join(repo, 'sub')), fs.realpathSync(repo));
 });
 
-test('.gitignore: added once, keeps existing lines, respects a committed graph (R19)', () => {
+test('.gitignore: readings shared, the rest local; added once, keeps existing lines, respects a committed graph (R19, R31)', () => {
   const repo = gitRepo();
   fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules');
   assert.equal(lib.ensureGitignore(repo), 'added');
-  assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'node_modules\n.abomasus/\n');
+  assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'node_modules\n.abomasus/*\n!.abomasus/readings/\n');
   assert.equal(lib.ensureGitignore(repo), 'ignored');
+
+  // An older Ruminator ignored the whole folder: that line is replaced, line endings kept (R31).
+  const old = gitRepo();
+  fs.writeFileSync(path.join(old, '.gitignore'), 'dist\r\n.abomasus/\r\n*.log\r\n');
+  assert.equal(lib.ensureGitignore(old), 'added');
+  assert.equal(fs.readFileSync(path.join(old, '.gitignore'), 'utf8'), 'dist\r\n.abomasus/*\r\n!.abomasus/readings/\r\n*.log\r\n');
+
+  const hidden = gitRepo();
+  fs.writeFileSync(path.join(hidden, '.git', 'info', 'exclude'), '.abomasus/\n');
+  assert.equal(lib.ensureGitignore(hidden), 'blocked');
 
   const team = gitRepo();
   fs.mkdirSync(path.join(team, '.abomasus'));
@@ -238,4 +248,41 @@ test('a failed refresh is never called current (R26)', async () => {
   const working = async () => ({ code: 0, out: '', timedOut: false });
   assert.match(await lib.syncRefresh(root, { run: working, uvOk: () => true, start: () => {} }), /code is current \(1 nodes, refreshed just now\)/);
   assert.match(await lib.syncRefresh(root, { run: failing, uvOk: () => true, start: () => {} }), /code is current \(1 nodes\)/, 'nothing changed since');
+});
+
+test("doc reading keys match graphify's, and shared ones ignore line endings (R31)", () => {
+  // Expected values computed by graphify 0.9.130's own cache.file_hash on these bytes.
+  const key = (text, rel) => lib.graphifyKey(Buffer.from(text, 'utf8'), rel).slice(0, 12);
+  assert.equal(key('---\r\ntitle: X\r\n---\r\n# H\u00e9llo\r\nbody\r\n', 'docs/fm.md'), 'ca3b9107bad5', 'front matter, CRLF');
+  assert.equal(key('---  \nnot: closed\n# t\n', 'docs/open.md'), '084ce4bf10e0', 'front matter never closed');
+  assert.equal(key('plain\r\n', 'docs/n.rst'), '82e61d120c5c');
+  const crlf = Buffer.from('a\r\nb\r\n');
+  const lf = Buffer.from('a\nb\n');
+  assert.notEqual(lib.graphifyKey(crlf, 'x.md'), lib.graphifyKey(lf, 'x.md'));
+  assert.equal(lib.sharedKey(crlf, 'x.md'), lib.sharedKey(lf, 'x.md'));
+  assert.notEqual(lib.sharedKey(lf, 'x.md'), lib.sharedKey(lf, 'y.md'), 'the path counts');
+});
+
+test('a doc read on Windows is reused by a Mac checkout of the same doc (R31)', () => {
+  const win = gitRepo();
+  fs.mkdirSync(path.join(win, 'docs'));
+  fs.writeFileSync(path.join(win, 'docs', 'a.md'), '# A\r\nsays hi\r\n');
+  fs.writeFileSync(path.join(win, 'main.py'), 'x = 1\r\n');
+  const g = lib.graphifyKey(fs.readFileSync(path.join(win, 'docs', 'a.md')), 'docs/a.md');
+  const entry = path.join(win, '.abomasus', 'cache', 'semantic', 'p1234', g.slice(0, 2), g + '.json');
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.writeFileSync(entry, '{"nodes":[{"label":"A"}]}');
+  assert.equal(lib.shareReadings(win, 'out'), 1, 'only the doc, not main.py');
+  assert.equal(lib.shareReadings(win, 'out'), 0, 'nothing twice');
+
+  const mac = gitRepo(); // same doc, LF, plus the readings folder as git would bring it
+  fs.mkdirSync(path.join(mac, 'docs'));
+  fs.writeFileSync(path.join(mac, 'docs', 'a.md'), '# A\nsays hi\n');
+  fs.cpSync(path.join(win, lib.READINGS), path.join(mac, lib.READINGS), { recursive: true });
+  assert.equal(lib.shareReadings(mac, 'in'), 1);
+  const macKey = lib.graphifyKey(fs.readFileSync(path.join(mac, 'docs', 'a.md')), 'docs/a.md');
+  assert.equal(fs.readFileSync(path.join(mac, '.abomasus', 'cache', 'semantic', 'p1234', macKey.slice(0, 2), macKey + '.json'), 'utf8'), '{"nodes":[{"label":"A"}]}');
+
+  fs.writeFileSync(path.join(mac, 'docs', 'a.md'), '# A\nsays bye\n');
+  assert.equal(lib.shareReadings(mac, 'in'), 0, 'a changed doc is read again, not given an old reading');
 });

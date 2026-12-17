@@ -41,6 +41,7 @@ Take the first option that fully works:
 - Lazy code without its check is unfinished: new non-trivial logic (a branch, a loop, a parser, money or security, or a whole new script or app) leaves one small test or an assert-based self-check. Trivial changes need none.
 - A shortcut with a known limit gets a code comment in this form: `shortcut: <the limit>, <when to upgrade>`.
 - Working on a numbered requirement (`R12`, `REQ-12`, from the repo's requirement docs or the user)? Put its ID in the test name or a comment on the test, following the repo's test style, and in the commit message: "Follow branch switches (R3f)". Never invent an ID, and keep IDs out of production code comments.
+- Committing? Include new files in `.abomasus/readings/`: doc readings Ruminator shares with the team through git. Never edit them.
 
 Never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for.
 
