@@ -44,6 +44,11 @@ With no graph, map the repo with Grep and Read as below.
   data writes, background jobs, anything shared between processes.
 - Big repo: go deep where a mistake costs the most, not file by file. Say
   which parts you did not read.
+- Requirement docs (named at session start, or `REQUIREMENTS*`, `SPEC*`,
+  `PRD*`, `docs/requirements/`): read them. A finding that breaks a
+  requirement names its ID. Count which IDs have a sure link: one Grep for
+  all the IDs as whole words in tests and code, and `git log --oneline
+  --grep` for commits. Do not judge each requirement here.
 
 ## 2. Look for
 
@@ -112,6 +117,9 @@ Every finding has all four parts, each one or two short sentences:
    - **If we skip it:** Late orders show the wrong date, and accounting fixes them by hand.
 
 End with:
+- `Requirements:` only when the repo has requirement docs, one line: how
+  many requirements, how many have a sure link, the IDs (at most three) that
+  findings above break, and "run /ruminator:requirements for the full check".
 - `Verdict:` one line: healthy, or what to fix first.
 - `Lean: -<N> lines, -<M> dependencies possible.` when lean findings exist.
 - `Not checked:` the parts you did not read or could not run.

@@ -371,3 +371,21 @@ test('never read: licenses, changelogs, dependency lists, spreadsheets, template
     assert.equal(lib.wantedDoc(f), true, f);
   }
 });
+
+test('requirement docs and the next free ID are found from the files (R37, R44)', () => {
+  const root = gitRepo();
+  assert.equal(lib.requirementDocs(root), null, 'no docs');
+  fs.writeFileSync(path.join(root, 'REQUIREMENTS.md'), '# Reqs\n- R1 one\n- R3a sub\n- **R12** bold\n| R2 | table |\nA mention mid-line is not a requirement: see R99\n');
+  fs.mkdirSync(path.join(root, 'docs', 'deep', 'er'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'docs', 'billing.md'), '## REQ-1 a\n## REQ-2 b\n1. REQ-7 c\n');
+  fs.writeFileSync(path.join(root, 'docs', 'deep', 'er', 'x.md'), '- R1 a\n- R2 b\n- R3 c\n');
+  fs.writeFileSync(path.join(root, 'CHANGELOG.md'), '- R1 fixed\n- R2 fixed\n');
+  const found = lib.requirementDocs(root);
+  assert.deepEqual(found.docs, ['REQUIREMENTS.md', 'docs/billing.md'], 'by name, or by 3+ ID lines near the top');
+  assert.equal(found.numbered, 7);
+  assert.equal(found.next, 'R13', 'the most used scheme, highest number plus one');
+
+  const plain = gitRepo();
+  fs.writeFileSync(path.join(plain, 'SPEC.md'), 'The app must export CSV.\n');
+  assert.deepEqual(lib.requirementDocs(plain), { docs: ['SPEC.md'], numbered: 0, next: null });
+});

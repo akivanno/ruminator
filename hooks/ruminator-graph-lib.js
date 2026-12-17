@@ -474,6 +474,41 @@ async function worker(root, mode = 'full') {
   }
 }
 
+// --- Requirements in the repo (R37, R44) ----------------------------------------------------
+// A line that starts with an ID, after an optional list, heading or table marker: "- R12 ...", "## REQ-3".
+const REQ_ID = /^\s*(?:[-*+|]\s*|#+\s*|\d+[.)]\s*)?\**\s*(R|REQ-|FR-|NFR-|US-)(\d+)[a-z]?\b/;
+const REQ_NAME = /(^|\/)(REQUIREMENTS|SPEC|PRD)[^/]*$|(^|\/)docs\/requirements\/|(^|\/)adrs?\//i;
+
+// The repo's requirement docs, how many numbered requirements they hold and the next free ID, so
+// Claude can propose a new requirement before coding new behaviour. Read from the files each time.
+// shortcut: docs found by content only near the top (depth 2, 200 KB each), to keep session start fast.
+function requirementDocs(root) {
+  const r = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.', ':(exclude)' + OUT], 15000);
+  if (r.status !== 0) return null;
+  const docs = [];
+  const ids = new Map(); // prefix -> { count, max }
+  for (const rel of r.stdout.split('\0')) {
+    if (!/\.(md|markdown|txt|rst)$/i.test(rel)) continue;
+    const byName = REQ_NAME.test(rel);
+    if (!byName && rel.split('/').length > 2) continue;
+    let text;
+    try {
+      if (fs.statSync(path.join(root, rel)).size > 200 * 1024) continue;
+      text = fs.readFileSync(path.join(root, rel), 'utf8');
+    } catch (_) { continue; }
+    const found = text.split(/\r?\n/).map(line => REQ_ID.exec(line)).filter(Boolean);
+    if (!byName && found.length < 3) continue;
+    docs.push(rel);
+    for (const [, prefix, num] of found) {
+      const seen = ids.get(prefix) || { count: 0, max: 0 };
+      ids.set(prefix, { count: seen.count + 1, max: Math.max(seen.max, Number(num)) });
+    }
+  }
+  if (!docs.length) return null;
+  const [prefix, top] = [...ids].sort((a, b) => b[1].count - a[1].count)[0] || [];
+  return { docs: docs.sort(), numbered: [...ids.values()].reduce((n, v) => n + v.count, 0), next: prefix ? prefix + (top.max + 1) : null };
+}
+
 // What this machine still has installed that Ruminator replaces.
 function leftovers(claudeDir) {
   const found = [];
@@ -648,6 +683,6 @@ function rewriteHint(text) {
 module.exports = {
   guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, syncRefresh, fingerprint, copyMissing, docStore, NUDGE_CAP, TOOL_CAP_MS,
   graphifyKey, sharedKey, shareReadings, READINGS,
-  OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, ensureGraphifyrc, ensureGraphifyignore, wantedDoc, ollamaSeesImages, acquireLock, releaseLock,
+  OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, ensureGraphifyrc, ensureGraphifyignore, requirementDocs, wantedDoc, ollamaSeesImages, acquireLock, releaseLock,
   readStatus, writeStatus, graphNodes, worker, leftovers, markSeen, pendingReport, reportedPath, STALE_LOCK_MS,
 };

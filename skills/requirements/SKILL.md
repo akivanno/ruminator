@@ -3,10 +3,11 @@ name: requirements
 description: >
   Requirements coverage report: for every requirement in the repo's requirement
   docs, is it implemented, tested, partly done, missing or contradicted by the
-  code, and which code no requirement asks for. Each link says if it is sure or
-  a guess. One-shot report, changes nothing. Use for "which requirements are
-  done", "requirements coverage", "trace the requirements", "what is missing
-  from the spec", /ruminator:requirements.
+  code, which code no requirement asks for, and which requirements are badly
+  written. Each link says if it is sure or a guess. Report first, then offers
+  to write the missing tests. Use for "which requirements are done",
+  "requirements coverage", "trace the requirements", "what is missing from the
+  spec", "are our requirements any good", /ruminator:requirements.
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/hooks/ruminator-graph.js" --sync)
 ---
 
@@ -64,7 +65,24 @@ Give each requirement one status:
 Every status other than Done needs a concrete reason: the file and line, or
 what you searched for and did not find.
 
-## 4. Output
+## 4. Quality of the requirements
+
+Check every requirement's own text, whatever its status:
+- **Can't be tested:** nothing decides pass or fail. Vague words such as fast,
+  easy, simple, robust, user-friendly, as needed, appropriate, etc.; a number
+  that is missing (how fast, how many, how long).
+- **Several things:** independent behaviours in one requirement. Split it, so
+  each part can be done and tested on its own.
+- **Unclear:** "should" or "may" where "must" is meant, a term the docs never
+  define, or two readings that lead to different code.
+- **Duplicate or conflicting:** two requirements that say the same, or that
+  cannot both hold. Name both IDs.
+
+Each problem needs the words that cause it and a rewrite: one sentence a test
+can check, keeping the requirement's intent. When the intent itself is
+unclear, ask the question instead of guessing a rewrite.
+
+## 5. Output
 
 Very simple English: short sentences, everyday words. The reader may never
 have seen this code.
@@ -84,6 +102,14 @@ Each one:
    - **Fix:** the smallest change that meets it, or "decide first: …" when the
      requirement is unclear.
 
+Then `Requirement quality:` the badly written ones, worst first (conflicts,
+then can't be tested, several things, unclear), at most 10, numbered on from
+the list above:
+
+7. **R9: the graph refreshes quickly** (Can't be tested)
+   - **Problem:** "quickly" sets no limit.
+   - **Rewrite:** "R9 A graph question waits at most 20 s for a refresh."
+
 Then a compact table of the Done requirements: ID, where (`file:line`), test,
 and `sure` or `guess`.
 
@@ -99,4 +125,18 @@ End with:
 
 Nothing to fix: `Requirements checked:`, then `All met.` and the Done table.
 
-One-shot report, changes no code and no docs.
+The report changes no code and no docs.
+
+## 6. Offer the missing tests
+
+When some requirements are No test, or Done only through guesses, end with
+one question: write the missing tests? Write nothing unless the user says yes.
+On a yes:
+- One test per requirement, in the repo's own test style and folder, with the
+  ID in the test name (or a comment on it, when names cannot hold it).
+- Each test must fail if the requirement breaks: check the behaviour, not that
+  the code exists.
+- Run them. A failing test means the requirement is not met: report it with
+  the failure, and never weaken the test to make it pass.
+- Offer to apply quality rewrites the same way: on a yes, edit only the
+  requirements the user picked.

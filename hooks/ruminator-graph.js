@@ -39,6 +39,13 @@ function onSessionStart(data) {
     } catch (e) {
       lines.push(`Ruminator could not update .graphifyignore: ${e.message}`);
     }
+    try {
+      const req = lib.requirementDocs(root);
+      if (req) {
+        const ids = req.next ? `${req.numbered} numbered lines, next free ID ${req.next}` : 'not numbered';
+        lines.push(`Ruminator: this repo keeps requirements in ${req.docs.slice(0, 5).join(', ')}${req.docs.length > 5 ? ` and ${req.docs.length - 5} more` : ''} (${ids}). Follow the requirements rules in Ruminator mode.`);
+      }
+    } catch (_) { /* no line this session */ }
     try { lib.markSeen(root, data.session_id); } catch (_) { /* report may repeat once */ }
     lib.startWorker(root);
   }
