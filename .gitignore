@@ -1,2 +1,4 @@
 .abomasus/*
 !.abomasus/readings/
+# Written by Claude Code when it loads the band; points into .claude-plugin/types/, which is ignored too.
+/tsconfig.json
