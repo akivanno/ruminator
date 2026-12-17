@@ -478,6 +478,11 @@ async function worker(root, mode = 'full') {
 // A line that starts with an ID, after an optional list, heading or table marker: "- R12 ...", "## REQ-3".
 const REQ_ID = /^\s*(?:[-*+|]\s*|#+\s*|\d+[.)]\s*)?\**\s*(R|REQ-|FR-|NFR-|US-)(\d+)([a-z]?)\b/;
 const REQ_NAME = /(^|\/)(REQUIREMENTS|SPEC|PRD)[^/]*$|(^|\/)docs\/requirements\/|(^|\/)adrs?\//i;
+// The same names as git pathspecs, so the history scan also sees docs since moved or deleted (R54).
+const REQ_PATHS = ['md', 'markdown', 'txt', 'rst'].flatMap(ext => [
+  ...['REQUIREMENTS', 'SPEC', 'PRD'].map(n => `:(glob,icase)**/${n}*.${ext}`),
+  ...['docs/requirements', 'adr', 'adrs'].map(d => `:(glob,icase)**/${d}/**/*.${ext}`),
+]);
 
 // The repo's requirement docs, how many numbered requirements they hold and the next free ID, so
 // Claude can propose a new requirement before coding new behaviour. Read from the files each time.
@@ -511,8 +516,8 @@ function requirementDocs(root) {
   const [prefix, top] = [...ids].sort((a, b) => b[1].count - a[1].count)[0] || [];
   let max = top ? top.max : 0;
   if (prefix) {
-    // Deleted or renumbered lines and other branches' new lines still hold their IDs.
-    const hist = git(root, ['log', '--all', '-p', '--format=', '--', ...docs], 15000);
+    // Deleted or renumbered lines, moved or deleted docs and other branches' new lines still hold their IDs.
+    const hist = git(root, ['log', '--all', '-p', '--format=', '--', ...docs, ...REQ_PATHS], 15000);
     for (const line of hist.status === 0 ? hist.stdout.split(/\r?\n/) : []) {
       if (!/^[+-]/.test(line) || /^(\+\+\+|---) /.test(line)) continue;
       const m = REQ_ID.exec(line.slice(1));

@@ -5,10 +5,12 @@ description: >
   careful analyst would: next free ID, one testable sentence, no duplicates,
   conflicts asked about. Also turns pasted notes, an issue or a file into
   requirements, and drafts a first requirements doc from the code when the
-  repo has none, and reorganizes a messy requirements doc without changing a
-  word or an ID. Use for "add a requirement", "change R12", "drop R7", "turn
-  these notes into requirements", "start a requirements doc", "organize the
-  requirements", /ruminator:capture. Writes only what the user approves.
+  repo has none, reorganizes a messy requirements doc and gathers scattered
+  ones into docs/requirements/, without changing a word or an ID. Use for
+  "add a requirement", "change R12", "drop R7", "turn these notes into
+  requirements", "start a requirements doc", "organize the requirements",
+  "gather the requirements", /ruminator:capture. Writes only what the user
+  approves.
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/hooks/ruminator-graph.js" --requirements)
 ---
 
@@ -41,6 +43,8 @@ ID, even one that was deleted.
   why. Never delete it: the ID stays taken.
 - **Start a doc:** the repo has no requirement docs. Go to step 5.
 - **Organize:** the doc is hard to find things in. Go to step 4.
+- **Gather:** requirements sit in several places, or one doc has grown too
+  big. Go to step 4.
 
 ## 2. Write each requirement well
 
@@ -55,7 +59,8 @@ For every new or changed line:
 - **No conflict.** Rules out an existing requirement: quote it and ask which
   wins. Never write both.
 - **The doc's own style and layout (step 4):** the form most of its lines
-  use, the same ID scheme, the area section that fits the topic, in ID order.
+  use, the same ID scheme, the feature file and section that fit the topic,
+  in ID order.
   A doc without IDs: write in its style without an ID, and offer once to
   number the doc.
 - **Details under the line.** Conditions, examples, limits and the reason
@@ -77,7 +82,7 @@ commit message.
 
 ## 4. Keep it organized
 
-The layout every write keeps, and the one "organize" moves a doc to:
+The layout of one requirements doc, which every write keeps:
 - A title, then one line on what the doc covers. A contents list of the
   sections when the doc holds more than about 40 requirements.
 - **Sections by area** of the product (billing, setup, reports), in the
@@ -92,6 +97,22 @@ The layout every write keeps, and the one "organize" moves a doc to:
   `## Open questions`, `## Dropped` (each with its reason), `## Notes`
   (verification results, measurements, decisions). Notes over about 40 lines
   move to their own file next to the doc, linked from `## Notes`.
+
+The home for requirements is `docs/requirements/`:
+- **Up to about 20 requirements, or a single feature:** one file,
+  `docs/requirements/README.md`, in the layout above.
+- **More, across several features:** one file per feature, named for it in
+  lowercase with hyphens (`billing.md`, `doc-readings.md`). A feature is what
+  a user or the team would name (billing, exports, onboarding), not a layer
+  of code (api, database). Rules that hold everywhere (platforms, licensing,
+  limits) go in `constraints.md`. Each file: a title, one line on what the
+  feature covers, its requirements by section in ID order, then its own
+  `## Open questions` and `## Dropped`.
+- `docs/requirements/README.md` is then the index: a title, one line on what
+  the requirements cover, a version note if the requirements track versions,
+  one line per file (link and what it covers), then questions and notes that
+  belong to no one feature. Notes over about 40 lines go in `notes.md`.
+- A new feature gets a new file and a line in the index.
 
 To organize a doc:
 1. Show the new outline: each section with the IDs it will hold, and what
@@ -109,6 +130,27 @@ To organize a doc:
    checksum means an ID was lost, doubled or changed: fix it before anything
    else.
 
+Gather when requirements are in more than one place outside
+`docs/requirements/`, or one doc holds more than about 40 requirements
+across several features. Organizing such a repo offers it once; never start
+it unasked.
+1. Show the plan: each new file with the IDs it will hold, where every old
+   doc goes, and each link in the repo to a moved doc (Grep for its path in
+   READMEs, CLAUDE.md, other docs and code comments).
+2. Old docs: one that holds only requirements moves whole, with `git mv`
+   when it becomes one new file, so its history follows it; otherwise it is
+   removed once its lines are in the new files. A doc that also holds other
+   content (a PRD's background and goals) keeps that content and gets one
+   line pointing to the new place. ADRs are decisions, not requirements:
+   they stay where they are.
+3. IDs stay as they are, including a second ID scheme. The same ID used in
+   two docs for different things: ask which keeps it. The other gets the
+   next free ID only on a yes, with `(was R3 in SPEC.md)` at the end of its
+   line.
+4. Write only on a yes, update the links, then run the ID check as in
+   organize step 4: across all docs, the count and checksum must match step
+   0 (allowing only the IDs the user agreed to change).
+
 ## 5. Start a requirements doc
 
 The repo has no requirement docs and the user wants one:
@@ -121,6 +163,7 @@ The repo has no requirement docs and the user wants one:
   At most 30 lines; name what you left out.
 - Show the draft in full, headed: "Drafted by Ruminator from the code on
   <date>: each line describes what the code does now. Confirm or edit."
-  Write `REQUIREMENTS.md` only on a yes, with that header kept.
+  Write it under `docs/requirements/` (step 4: one file, or one per feature)
+  only on a yes, with that header kept in each file.
 - After writing, offer `/ruminator:requirements` to link each line to its
   code and tests.

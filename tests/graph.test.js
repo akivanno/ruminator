@@ -420,3 +420,25 @@ test('organizing keeps the ID check: same IDs in any order, a doubled ID is name
   assert.match(check(), /used twice: R2\./);
   assert.doesNotMatch(lib.requirementsLine(root), /ID check/, 'session start stays short');
 });
+
+test('gathering into docs/requirements keeps the IDs and never frees a moved doc\'s old IDs (R54)', () => {
+  const root = gitRepo();
+  const run = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+  fs.writeFileSync(path.join(root, 'REQUIREMENTS.md'), '- R1 a\n- R2 b\n- R7 gone soon\n');
+  fs.writeFileSync(path.join(root, 'SPEC.md'), '# Spec\n- R3 c\n');
+  run('add', '.'); run('commit', '-q', '-m', 'reqs');
+  fs.writeFileSync(path.join(root, 'REQUIREMENTS.md'), '- R1 a\n- R2 b\n');
+  run('commit', '-qam', 'drop R7');
+  const check = () => lib.requirementsLine(root, { withCheck: true }).match(/ID check: .*/)[0];
+  const before = check();
+  fs.mkdirSync(path.join(root, 'docs', 'requirements'), { recursive: true });
+  run('mv', 'REQUIREMENTS.md', 'docs/requirements/billing.md');
+  fs.writeFileSync(path.join(root, 'docs', 'requirements', 'setup.md'), '# Setup\n- R3 c\n');
+  fs.writeFileSync(path.join(root, 'docs', 'requirements', 'README.md'), '# Requirements\n- [billing](billing.md)\n- [setup](setup.md)\n');
+  fs.rmSync(path.join(root, 'SPEC.md'));
+  run('add', '-A'); run('commit', '-q', '-m', 'gather');
+  const req = lib.requirementDocs(root);
+  assert.deepEqual(req.docs, ['docs/requirements/README.md', 'docs/requirements/billing.md', 'docs/requirements/setup.md']);
+  assert.equal(check(), before, 'same IDs after the move');
+  assert.equal(req.next, 'R8', 'R7, deleted before the move, stays taken');
+});

@@ -82,8 +82,10 @@ Check every requirement's own text, whatever its status:
 
 Then the doc as a whole, one line under `Requirement quality:` when it is hard
 to find things in: sections by date or version instead of area, IDs out of
-order, requirements mixed with notes or results. Offer `/ruminator:capture`
-to organize it.
+order, requirements mixed with notes or results, requirements spread over
+several places outside `docs/requirements/`, or one doc over about 40
+requirements across several features. Offer `/ruminator:capture` to
+organize or gather them.
 
 Each problem needs the words that cause it and a rewrite: one sentence a test
 can check, keeping the requirement's intent. When the intent itself is
