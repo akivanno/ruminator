@@ -131,7 +131,7 @@ To organize a doc:
    else.
 
 Gather when requirements are in more than one place outside
-`docs/requirements/`, or one doc holds more than about 40 requirements
+`docs/requirements/` (with or without IDs), or one doc holds more than about 40 requirements
 across several features. Organizing such a repo offers it once; never start
 it unasked.
 1. Show the plan: each new file with the IDs it will hold, where every old
@@ -147,9 +147,16 @@ it unasked.
    two docs for different things: ask which keeps it. The other gets the
    next free ID only on a yes, with `(was R3 in SPEC.md)` at the end of its
    line.
+   Requirements without IDs (feature docs, specs, status pages that state
+   rules): each statement of what the software must do becomes one line
+   with the next free ID, in its own words, rewritten only as step 2 needs
+   (split, made testable); the plan lists each one with its source doc and
+   section. What is not a requirement (status, history, design notes)
+   stays in its doc, which gets one line pointing to the new place.
 4. Write only on a yes, update the links, then run the ID check as in
    organize step 4: across all docs, the count and checksum must match step
-   0 (allowing only the IDs the user agreed to change).
+   0, plus the IDs just given to unnumbered requirements (allowing only the
+   IDs the user agreed to change).
 
 ## 5. Start a requirements doc
 

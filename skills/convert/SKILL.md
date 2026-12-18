@@ -33,15 +33,27 @@ commit with the branch it goes on. Then start.
 
 ## 2. Requirements
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/capture/SKILL.md` and follow it:
+The status above finds requirement docs by name, title or ID lines only.
+Requirements often sit in docs it cannot recognize: feature descriptions,
+specs, PRDs under other names, status pages written against a spec, with
+no IDs. So first open every doc under "Other docs" whose title could hold
+required behaviour (skim its headings and a few sections), and every doc
+"Without IDs". A doc holds requirements when it says what the software must
+do, allow or refuse; history, status, design notes and how-tos do not.
+Docs that mix both (a status page that also states rules) count. When it is
+unclear which docs hold requirements, ask once, listing them.
+
+Then read `${CLAUDE_PLUGIN_ROOT}/skills/capture/SKILL.md` and follow it:
 - **Requirement docs outside `docs/requirements/`, or not organized:** its
-  gather steps (step 4, "Gather"). Show the plan, then write without asking
-  again. Still ask about an ID used twice for different things. Leave out any
-  doc with uncommitted changes and name it.
+  gather steps (step 4, "Gather"), numbering statements without IDs as it
+  says. Show the plan, then write without asking again. Still ask about an
+  ID used twice for different things. Leave out any doc with uncommitted
+  changes and name it.
 - **Already in `docs/requirements/` and organized:** nothing to do; say so.
-- **No requirement docs:** its step 5, "Start a requirements doc". Write the
-  draft without asking, its "Drafted by Ruminator from the code" header kept
-  in each file, so the user confirms the lines later.
+- **No doc holds requirements, after looking:** its step 5, "Start a
+  requirements doc". Write the draft without asking, its "Drafted by
+  Ruminator from the code" header kept in each file, so the user confirms
+  the lines later. Say which docs you looked at.
 - After writing, run the ID check:
   `node "${CLAUDE_PLUGIN_ROOT}/hooks/ruminator-graph.js" --requirements`.
 

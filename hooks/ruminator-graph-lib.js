@@ -498,6 +498,9 @@ async function worker(root, mode = 'full') {
 const REQ_ID = /^\s*(?:[-*+|]\s*|#+\s*|\d+[.)]\s*)?\**\s*(R|REQ-|FR-|NFR-|US-)(\d+)([a-z]?)\b/;
 // Folders too: requirements/, ADRs and PRDs. Not spec/: in Ruby repos that folder holds tests.
 const REQ_NAME = /(^|\/)(REQUIREMENTS|SPEC|PRD)[^/]*$|(^|\/)docs\/requirements\/|(^|\/)(adrs?|prds?)\//i;
+// Or by title: a doc whose first heading says it holds requirements, whatever its name or IDs (R37).
+const REQ_TITLE = /^#\s+.*\b(requirements?|requisiti|specifications?|specifiche|specifica|PRD|user stories|storie utente)\b/i;
+const firstHeading = text => text.split(/\r?\n/, 40).find(l => /^#\s/.test(l)) || '';
 // The same names as git pathspecs, so the history scan also sees docs since moved or deleted (R54).
 const REQ_PATHS = ['md', 'markdown', 'txt', 'rst'].flatMap(ext => [
   ...['REQUIREMENTS', 'SPEC', 'PRD'].map(n => `:(glob,icase)**/${n}*.${ext}`),
@@ -514,6 +517,7 @@ function requirementDocs(root) {
   if (r.status !== 0) return null;
   const docs = [];
   const all = []; // every ID line, for the organize check (R53)
+  const unnumbered = []; // found by name or title, with no ID line
   const ids = new Map(); // prefix -> { count, max }
   for (const rel of r.stdout.split('\0')) {
     if (!/\.(md|markdown|txt|rst)$/i.test(rel)) continue;
@@ -525,8 +529,10 @@ function requirementDocs(root) {
       text = fs.readFileSync(path.join(root, rel), 'utf8');
     } catch (_) { continue; }
     const found = text.split(/\r?\n/).map(line => REQ_ID.exec(line)).filter(Boolean);
-    if (!byName && found.length < 3) continue;
+    if (!byName && found.length < 3 && !REQ_TITLE.test(firstHeading(text))) continue;
     docs.push(rel);
+    // An index (README, index) lists files, not requirements: it needs no IDs.
+    if (!found.length && !/(^|\/)(README|index)[^/]*$/i.test(rel)) unnumbered.push(rel);
     for (const [, prefix, num, sub] of found) {
       all.push(prefix + num + sub);
       const seen = ids.get(prefix) || { count: 0, max: 0 };
@@ -545,7 +551,7 @@ function requirementDocs(root) {
       if (m && m[1] === prefix) max = Math.max(max, Number(m[2]));
     }
   }
-  return { docs: docs.sort(), numbered: all.length, ids: all.sort(), next: prefix ? prefix + (max + 1) : null };
+  return { docs: docs.sort(), unnumbered: unnumbered.sort(), numbered: all.length, ids: all.sort(), next: prefix ? prefix + (max + 1) : null };
 }
 
 // One line for Claude: where requirements live and the next free ID. withCheck adds what
@@ -560,6 +566,7 @@ function requirementsLine(root, { withCheck = false } = {}) {
     : req.docs.slice(0, 5).join(', ') + (req.docs.length > 5 ? ` and ${req.docs.length - 5} more` : '');
   const ids = req.next ? `${req.numbered} numbered lines; next free ID ${req.next}, never used on any branch` : 'not numbered';
   let line = `Ruminator: this repo keeps requirements in ${where} (${ids}).`;
+  if (req.unnumbered.length && req.next) line += ` Without IDs: ${req.unnumbered.slice(0, 5).join(', ')}${req.unnumbered.length > 5 ? ` and ${req.unnumbered.length - 5} more` : ''}.`;
   if (withCheck && req.ids.length) {
     const twice = [...new Set(req.ids.filter((id, i) => req.ids[i + 1] === id))];
     line += ` ID check: ${req.ids.length} IDs, checksum ${sha(req.ids.join(',')).slice(0, 8)}` +
@@ -831,6 +838,25 @@ function teamLine(root, pluginRoot, claudeDir) {
   return `Team: ready. .claude/settings.json would get extraKnownMarketplaces.${team.marketplace} = ${JSON.stringify({ source: team.source })} and enabledPlugins["${team.id}"] = true.`;
 }
 
+// Every other doc with its title, so convert looks at what the check cannot recognize: requirements
+// without IDs under any name, specs, status against a spec. Docs and the top folder only.
+const NOT_REQ_DOC = /(^|\/)(README|CHANGELOG|HISTORY|LICENSE|COPYING|NOTICE|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)[^/]*$/i;
+function otherDocs(root, limit = 40) {
+  const r = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.', ':(exclude)' + OUT], 15000);
+  if (r.status !== 0) return 'Other docs: could not be listed.';
+  const known = new Set((requirementDocs(root) || { docs: [] }).docs);
+  const docs = r.stdout.split('\0').filter(rel => /\.(md|markdown|txt|rst|pdf|docx)$/i.test(rel)
+    && (rel.split('/').length === 1 || /^docs?\//i.test(rel)) && !known.has(rel) && !NOT_REQ_DOC.test(rel));
+  if (!docs.length) return 'Other docs: none.';
+  const title = rel => {
+    if (!/\.(md|markdown|txt|rst)$/i.test(rel)) return '';
+    try { return firstHeading(fs.readFileSync(path.join(root, rel), 'utf8').slice(0, 4000)).replace(/^#+\s*/, '').slice(0, 80); } catch (_) { return ''; }
+  };
+  return `Other docs (${docs.length}; open any that may hold requirements before deciding there are none):\n` +
+    docs.slice(0, limit).map(rel => `  - ${rel}${title(rel) ? ': ' + title(rel) : ''}`).join('\n') +
+    (docs.length > limit ? `\n  - and ${docs.length - limit} more` : '');
+}
+
 // For /ruminator:convert: where the repo stands, one line each.
 function convertReport(root, pluginRoot, claudeDir) {
   const state = convertState(root);
@@ -844,7 +870,8 @@ function convertReport(root, pluginRoot, claudeDir) {
     `Branch: ${branch}; default branch: ${main}.`,
     `Setup files changed and not committed: ${setup} (.gitignore, .graphifyrc, .graphifyignore, ${OUT}/readings/).`,
     `Other uncommitted changes: ${other.length}${other.length ? ' (' + other.slice(0, 5).map(l => l.slice(3)).join(', ') + (other.length > 5 ? ', …' : '') + '); leave them out of the commit' : ''}.`,
-    requirementsLine(root, { withCheck: true }) || 'Requirements: no requirement docs found.',
+    requirementsLine(root, { withCheck: true }) || 'Requirements: no requirement docs found by name, title or ID lines.',
+    otherDocs(root),
     teamLine(root, pluginRoot, claudeDir),
   ].join('\n');
 }

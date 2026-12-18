@@ -387,7 +387,7 @@ test('requirement docs and the next free ID are found from the files (R37, R44)'
 
   const plain = gitRepo();
   fs.writeFileSync(path.join(plain, 'SPEC.md'), 'The app must export CSV.\n');
-  assert.deepEqual(lib.requirementDocs(plain), { docs: ['SPEC.md'], numbered: 0, ids: [], next: null });
+  assert.deepEqual(lib.requirementDocs(plain), { docs: ['SPEC.md'], unnumbered: ['SPEC.md'], numbered: 0, ids: [], next: null });
 });
 
 test('a deleted ID or one taken on another branch is never handed out again (R49)', () => {
@@ -526,5 +526,24 @@ test('team: only a marketplace teammates can reach; settings merged, never overw
   fs.writeFileSync(file, '{ broken');
   assert.throws(() => lib.enableTeam(repo, team));
   assert.equal(fs.readFileSync(file, 'utf8'), '{ broken');
+});
+
+test('requirement docs without IDs are found by title; convert lists every other doc (R37, R61)', () => {
+  const dir = gitRepo();
+  fs.mkdirSync(path.join(dir, 'docs', 'requirements'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'docs', 'signing.md'), '# Document Signing — Requirements\n\nThe signer must see every page before signing.\n');
+  fs.writeFileSync(path.join(dir, 'docs', 'specifiche.md'), 'intro\n# Specifiche del preventivo\nIl totale deve includere l\'IVA.\n');
+  fs.writeFileSync(path.join(dir, 'docs', 'status.md'), '# AI Receptionist: implementation status\n');
+  fs.writeFileSync(path.join(dir, 'docs', 'requirements', 'README.md'), '# Requirements\n\n- [deals](deals.md)\n');
+  fs.writeFileSync(path.join(dir, 'docs', 'requirements', 'deals.md'), '- R1 a\n- R2 b\n- R3 c\n');
+  fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), '# Changelog\n');
+  const req = lib.requirementDocs(dir);
+  assert.deepEqual(req.docs, ['docs/requirements/README.md', 'docs/requirements/deals.md', 'docs/signing.md', 'docs/specifiche.md']);
+  assert.deepEqual(req.unnumbered, ['docs/signing.md', 'docs/specifiche.md']); // an index needs no IDs
+  assert.match(lib.requirementsLine(dir), /Without IDs: docs\/signing\.md, docs\/specifiche\.md\./);
+  const report = lib.convertReport(dir, dir, tmp());
+  assert.match(report, /Other docs \(1; open any/);
+  assert.match(report, /docs\/status\.md: AI Receptionist: implementation status/);
+  assert.doesNotMatch(report, /- CHANGELOG/);
 });
 
