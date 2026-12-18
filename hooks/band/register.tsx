@@ -1,5 +1,6 @@
-// Ruminator's band above the prompt (R57, R58): the bull, the four modes, the commands, and a menu
-// with the team setup. The graph's state shows only while it is busy or after a failure.
+// Ruminator's band above the prompt (R57, R58, R62): the bull, the four modes, the commands, and a
+// menu with the team setup; only Convert in a repo that is not a Ruminator repo yet. The graph's state
+// shows only while it is busy or after a failure, and a failure expands to its full text.
 import type { EngineInterface, Register } from 'claude-code'
 
 import { SPRITE, raster, rows, svg } from './bull'
@@ -37,6 +38,12 @@ async function graphNote($: EngineInterface): Promise<{ text: string; warn: bool
   }
 }
 
+// 'ask' or 'asked': not a Ruminator repo yet, as Ruminator's hooks last found it (R61, R62).
+async function notConverted($: EngineInterface): Promise<boolean> {
+  const state = (await $.fs.read(`${await $.session.root()}/.abomasus/.ruminator-repo`).catch(() => '')).trim()
+  return state === 'ask' || state === 'asked'
+}
+
 // Installed for the team: the repo's .claude/settings.json enables Ruminator (R30).
 async function teamInstalled($: EngineInterface): Promise<boolean> {
   try {
@@ -52,6 +59,7 @@ export const register: Register = on => {
   let busy = false
   let frame = 0
   let menu = false
+  let expanded = false // the failure line, shown in full until it changes
   let level: string | null = null // set on a press, until the flag file catches up
   let lastNote = ''
   let chew: { cancel: () => void } | undefined
@@ -61,7 +69,7 @@ export const register: Register = on => {
     watch?.cancel()
     // Redraw only when the graph's line changes, so an idle band costs one small read every 3 s.
     watch = $.clock.every(STATUS_MS, async () => {
-      const note = JSON.stringify(await graphNote($))
+      const note = JSON.stringify([await graphNote($), await notConverted($)])
       if (note !== lastNote) {
         lastNote = note
         $.ui.invalidate('ui.render')
@@ -102,7 +110,10 @@ export const register: Register = on => {
     if (level === flag) level = null
     const current = level ?? flag
     const note = await graphNote($)
-    lastNote = JSON.stringify(note)
+    const convert = await notConverted($)
+    const seen = JSON.stringify([note, convert])
+    if (seen !== lastNote) expanded = false
+    lastNote = seen
     const working = busy || e.props.isWorking
     const grid = SPRITE && (working ? SPRITE.chew[frame % SPRITE.chew.length] ?? SPRITE.still : SPRITE.still)
 
@@ -117,13 +128,28 @@ export const register: Register = on => {
       menu = !menu
       $.ui.invalidate('ui.render')
     }
+    const toggleNote = () => {
+      expanded = !expanded
+      $.ui.invalidate('ui.render')
+    }
     const team = menu ? await teamInstalled($) : false
+    const convertButton = <Button key="convert" plain label="Convert to a Ruminator repo" onPress={() => run('convert')} />
+    // A failure is a button: pressed, its full text opens on a row of its own.
+    const noteLine = !note ? null
+      : note.warn
+        ? (
+          <Button key="note" plain onPress={toggleNote}>
+            <Text color="warning" wrap="truncate-end" maxLines={1}>{expanded ? '▾ hide' : `▸ ${note.text}`}</Text>
+          </Button>
+        )
+        : <Text dimColor wrap="truncate-end" maxLines={1}>{note.text}</Text>
+    const noteFull = note?.warn && expanded ? <Text key="note-full" color="warning" wrap="wrap">{note.text}</Text> : null
 
     // Collapsed or short of room: the mode and the graph's line only.
     if (e.props.isCollapsed || e.props.maxRows < Math.max(3, SPRITE ? rows(SPRITE) : 0)) {
       const line = (
         <Box flexDirection="row" gap={1} width={e.surface === 'terminal' ? e.props.bodyColumns : undefined}>
-          <Text color={current === 'off' ? undefined : 'suggestion'} dimColor={current === 'off'}>● ruminator {current}</Text>
+          {convert ? convertButton : <Text color={current === 'off' ? undefined : 'suggestion'} dimColor={current === 'off'}>● ruminator {current}</Text>}
           {note && <Text color={note.warn ? 'warning' : undefined} dimColor={!note.warn} wrap="truncate-end" maxLines={1}>{note.text}</Text>}
         </Box>
       )
@@ -147,9 +173,16 @@ export const register: Register = on => {
 
     // The terminal counts cells: bound the row so a long graph line is cut, never wrapped.
     const width = e.surface === 'terminal' ? e.props.bodyColumns : undefined
-    const mine = (
-      <Box flexDirection="row" alignItems="center" gap={2} width={width}>
-        {bull}
+    // Not a Ruminator repo yet: the bull and Convert, nothing else to choose from.
+    const controls = convert
+      ? (
+        <Box flexDirection="column" flexShrink={1}>
+          {convertButton}
+          {noteLine}
+          {noteFull}
+        </Box>
+      )
+      : (
         <Box flexDirection="column" flexShrink={1}>
           <Box flexDirection="row" gap={1}>
             {LEVELS.map(l => (
@@ -157,7 +190,7 @@ export const register: Register = on => {
                 {l === current ? <Text color="suggestion" bold>● {l}</Text> : <Text dimColor>{l}</Text>}
               </Button>
             ))}
-            {note && <Text color={note.warn ? 'warning' : undefined} dimColor={!note.warn} wrap="truncate-end" maxLines={1}>  {note.text}</Text>}
+            {noteLine}
           </Box>
           <Box flexDirection="row" gap={1}>
             {COMMANDS.map(([label, command]) => (
@@ -172,7 +205,13 @@ export const register: Register = on => {
                 : <Button key="team" plain label="Install for team" onPress={() => run('team')} />}
             </Box>
           )}
+          {noteFull}
         </Box>
+      )
+    const mine = (
+      <Box flexDirection="row" alignItems="center" gap={2} width={width}>
+        {bull}
+        {controls}
       </Box>
     )
     return below ? <Box flexDirection="column">{mine}{below}</Box> : mine

@@ -1,6 +1,6 @@
 {
   "name": "ruminator",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lazy senior dev mode with a self-building knowledge graph of your code and docs. Built on ponytail and graphify.",
   "author": { "name": "Leonardo Vannini" },
   "license": "Apache-2.0",

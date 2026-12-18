@@ -771,6 +771,21 @@ function convertState(root) {
   return asked && fs.existsSync(asked) ? 'asked' : 'ask';
 }
 
+// The band has no git: it reads the state from this file, rewritten at session start and on every
+// prompt, so it shows only Convert until the setup is committed (R62).
+function repoStatePath(root) { return path.join(root, OUT, '.ruminator-repo'); }
+function writeRepoState(root) {
+  const state = convertState(root);
+  const file = repoStatePath(root);
+  let old = null;
+  try { old = fs.readFileSync(file, 'utf8').trim(); } catch (_) { /* first write */ }
+  if (old !== state) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, state + '\n');
+  }
+  return state;
+}
+
 // Asked once per repo and machine, whatever the answer: /ruminator:convert does it later.
 function markConvertAsked(root) {
   const asked = askedPath(root);
@@ -868,7 +883,7 @@ function statusReport(cwd, env = process.env) {
 }
 
 module.exports = {
-  teamInstalled, statusReport, readMode, convertState, markConvertAsked, teamSource, enableTeam, teamLine, convertReport,
+  teamInstalled, statusReport, readMode, convertState, writeRepoState, markConvertAsked, teamSource, enableTeam, teamLine, convertReport,
   guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, syncRefresh, fingerprint, copyMissing, docStore, NUDGE_CAP, TOOL_CAP_MS,
   graphifyKey, sharedKey, shareReadings, READINGS,
   OUT, GRAPHIFY, graphifyEnv, readSettings, projectRoot, ensureGitignore, ensureGraphifyrc, ensureGraphifyignore, requirementDocs, requirementsLine, DOC_READER_ARGS, wantedDoc, ollamaSeesImages, acquireLock, releaseLock,

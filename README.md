@@ -35,6 +35,8 @@ Not affiliated with or endorsed by either.
   whether to make it a Ruminator repo (see `/ruminator:convert` below).
 - **Shows a quiet band** above the prompt: the mode, buttons for the
   commands, and a little 8-bit bull that chews its cud while Claude works.
+  Until the repo is a Ruminator repo, the band shows only Convert. A
+  problem shows as one line; press it to read it in full.
 
 ## Install
 

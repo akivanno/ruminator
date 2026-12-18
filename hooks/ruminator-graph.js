@@ -45,7 +45,7 @@ function onSessionStart(data) {
     } catch (_) { /* no line this session */ }
     try {
       // Once per repo and machine, and only while the mode is on (R61).
-      if (lib.readMode() !== 'off' && lib.convertState(root) === 'ask') {
+      if (lib.writeRepoState(root) === 'ask' && lib.readMode() !== 'off') {
         lib.markConvertAsked(root);
         lines.push("Ruminator: this repo is not a Ruminator repo yet. Before you work on the user's first request, ask once, in one short question, whether to make it one now, naming the parts in one line each: gather its requirement docs into docs/requirements/ (or draft them from the code when it has none), explain and offer enabling Ruminator for the team, and commit the setup in one commit (on a new branch when on the default branch; nothing is pushed). On yes, run the ruminator:convert skill, then go on with the request. On no, go on with the request; it is not asked again in this repo, and /ruminator:convert does it later.");
       }
@@ -64,7 +64,9 @@ async function onGraphTool(data) {
 
 function onPrompt(data) {
   const root = lib.projectRoot(data.cwd || process.cwd());
-  if (root) say('UserPromptSubmit', lib.pendingReport(root, data.session_id));
+  if (!root) return;
+  try { lib.writeRepoState(root); } catch (_) { /* the band keeps its last state */ }
+  say('UserPromptSubmit', lib.pendingReport(root, data.session_id));
 }
 
 function main() {

@@ -487,6 +487,9 @@ test('a repo is asked once to convert; a committed setup is already a Ruminator 
   assert.equal(lib.convertState(dir), 'ask'); // written, not committed yet
   run('add', '.graphifyignore'); run('commit', '-qm', 'setup');
   assert.equal(lib.convertState(dir), 'ruminator');
+  // The band reads the state from a file the hooks keep current (R62).
+  assert.equal(lib.writeRepoState(dir), 'ruminator');
+  assert.equal(fs.readFileSync(path.join(dir, '.abomasus', '.ruminator-repo'), 'utf8'), 'ruminator\n');
   // A PRD in a prd/ folder is a requirement doc: its IDs are taken.
   fs.mkdirSync(path.join(dir, 'docs', 'prd'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'REQUIREMENTS.md'), '- R1 a\n- R2 b\n');

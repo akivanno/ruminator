@@ -70,11 +70,44 @@ test('the graph shows only while busy or after a failure (R57)', async ($, on) =
   expect(await ui.find({ type: 'Text', text: /reading docs/ })).toBeDefined()
   await ui.unmount()
 
-  files[status] = '{"state":"done","messages":["Refreshing the code graph failed: boom"]}'
+  const long = 'Reading docs failed: ' + 'a very long reason '.repeat(12) + 'END'
+  files[status] = JSON.stringify({ state: 'done', messages: [long] })
   ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const failed = await ui.find({ type: 'Text', text: /failed: boom/ })
+  // One cut line until pressed, then the whole text on a row of its own, wrapped (R62).
+  const failed = await ui.find({ type: 'Text', text: /^▸ Reading docs failed/ })
   expect(failed?.props.wrap).toBe('truncate-end')
   expect(failed?.props.maxLines).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /^Reading docs failed.*END$/ })).toBeUndefined()
+  await ui.press({ key: 'note' })
+  const full = await ui.find({ type: 'Text', text: /^Reading docs failed.*END$/ })
+  expect(full?.text).toBe(long)
+  expect(full?.props.wrap).toBe('wrap')
+  expect((await ui.find({ type: 'Text', text: /hide/ }))?.text).toBe('▾ hide')
+  await ui.press({ key: 'note' })
+  expect(await ui.find({ type: 'Text', text: /^Reading docs failed.*END$/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a repo that is not a Ruminator repo yet shows only Convert (R62)', async ($, on) => {
+  const runs: string[] = []
+  const files: Record<string, string> = { '/home/u/.claude/.ruminator-active': 'full', '/repo/.abomasus/.ruminator-repo': 'ask\n' }
+  engine(on, files, runs)
+  let ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Button', key: 'convert' })).toBeDefined()
+  for (const key of ['mode-full', 'cmd-review', 'cmd-help', 'menu']) expect(await ui.find({ type: 'Button', key })).toBeUndefined()
+  expect(await ui.find({ type: 'Raster' })).toBeDefined()
+  await ui.press({ key: 'convert' })
+  expect(runs).toEqual(['ruminator:convert'])
+  await ui.unmount()
+
+  ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, isCollapsed: true } })
+  expect(await ui.find({ type: 'Button', key: 'convert' })).toBeDefined()
+  await ui.unmount()
+
+  files['/repo/.abomasus/.ruminator-repo'] = 'ruminator\n'
+  ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Button', key: 'convert' })).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: 'cmd-review' })).toBeDefined()
   await ui.unmount()
 })
 
