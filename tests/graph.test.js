@@ -520,7 +520,7 @@ test('team: only a marketplace teammates can reach; settings merged, never overw
   const after = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepEqual(after.permissions, { allow: ['Bash(npm test)'] });
   assert.deepEqual(after.enabledPlugins, { 'other@x': true, 'ruminator@rum': true });
-  assert.deepEqual(after.extraKnownMarketplaces.rum, { source: { source: 'github', repo: 'o/ruminator' } });
+  assert.deepEqual(after.extraKnownMarketplaces.rum, { source: { source: 'github', repo: 'o/ruminator' }, autoUpdate: true });
   assert.equal(lib.teamInstalled(repo), true);
   assert.equal(lib.enableTeam(repo, team), false);
   fs.writeFileSync(file, '{ broken');

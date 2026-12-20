@@ -17,7 +17,7 @@ Where this repo stands:
 2. **Not available:** say why in one line, as the line above gives it, and
    what fixes it: install Ruminator from its marketplace (`/plugin`), then
    run `/ruminator:team` again. Stop.
-3. **Ready:** explain how it works, in plain words, in at most six short
+3. **Ready:** explain how it works, in plain words, in at most seven short
    bullets:
    - Ruminator adds two entries to `.claude/settings.json` in this repo:
      where Ruminator comes from (its marketplace) and that it is on. Show
@@ -26,6 +26,9 @@ Where this repo stands:
      opens the repo in Claude Code, Claude Code asks them once whether to
      install Ruminator. That yes is all they do.
    - No accounts, tokens, secrets or CI; it works with any git host.
+   - New Ruminator versions arrive by themselves: the entry turns on
+     auto-update for Ruminator's marketplace (off by default for
+     marketplaces outside Anthropic's). They load in the next session.
    - Each teammate keeps their own mode and settings, and can still turn
      Ruminator off for themselves.
    - Doc readings are shared through git (`.abomasus/readings/`): each doc

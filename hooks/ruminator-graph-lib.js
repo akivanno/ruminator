@@ -823,7 +823,8 @@ function enableTeam(root, team) {
   try { current = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   const settings = current.trim() ? JSON.parse(current) : {};
   if (teamInstalled(root)) return false;
-  settings.extraKnownMarketplaces = { ...settings.extraKnownMarketplaces, [team.marketplace]: { source: team.source } };
+  // autoUpdate: a third-party marketplace is off by default, so teammates would never get new versions.
+  settings.extraKnownMarketplaces = { ...settings.extraKnownMarketplaces, [team.marketplace]: { source: team.source, autoUpdate: true } };
   settings.enabledPlugins = { ...settings.enabledPlugins, [team.id]: true };
   const eol = current.includes('\r\n') ? '\r\n' : '\n';
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -835,7 +836,7 @@ function teamLine(root, pluginRoot, claudeDir) {
   if (teamInstalled(root)) return 'Team: installed for the team (.claude/settings.json enables Ruminator).';
   const team = teamSource(pluginRoot, claudeDir);
   if (team.why) return `Team: not available here: ${team.why}. Teammates can be asked to install Ruminator once it is installed from a marketplace on GitHub, a git server or a URL.`;
-  return `Team: ready. .claude/settings.json would get extraKnownMarketplaces.${team.marketplace} = ${JSON.stringify({ source: team.source })} and enabledPlugins["${team.id}"] = true.`;
+  return `Team: ready. .claude/settings.json would get extraKnownMarketplaces.${team.marketplace} = ${JSON.stringify({ source: team.source, autoUpdate: true })} and enabledPlugins["${team.id}"] = true.`;
 }
 
 // Every other doc with its title, so convert looks at what the check cannot recognize: requirements

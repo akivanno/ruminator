@@ -59,6 +59,11 @@ with `akivanno/ruminator`, then add Ruminator.
 
 That's all. Open any git repo and start working.
 
+Claude Code leaves auto-update off for marketplaces outside Anthropic's.
+To get new Ruminator versions by themselves, turn it on once: `/plugin`,
+Marketplaces, ruminator, auto-update. A repo set up with `/ruminator:team`
+turns it on for everyone who opens it.
+
 If you used ponytail, a personal graphify skill, or a graphify section in
 `~/.claude/CLAUDE.md`, Ruminator says so once: it replaces them, so you can
 remove them. It never removes anything itself.
