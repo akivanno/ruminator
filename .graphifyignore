@@ -1,4 +1,4 @@
-# Ruminator (R42, R43): what a model reads. Code is always read, for free.
+# Ruminator: what a model reads. Code is always read, for free.
 # Rules after this block win. Each doc or image read is a model call.
 # Images: only in design and doc folders.
 *.png

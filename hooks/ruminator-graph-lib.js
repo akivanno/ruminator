@@ -87,7 +87,11 @@ const NOT_DOCS = ['LICENSE*', 'COPYING*', 'NOTICE*', 'CHANGELOG*', 'HISTORY*', '
 const FIXTURE_DIRS = ['fixtures', '__fixtures__', 'testdata', 'test-data', '__snapshots__'];
 const TEST_DIRS = ['test', 'tests', '__tests__', 'spec'];
 const TEST_DOCS = ['md', 'txt', 'rst', 'pdf', 'docx'];
-const IGNORE_MARK = '# Ruminator (R42, R43): what a model reads. Code is always read, for free.';
+// R42, R43. No requirement IDs in text written into user repos: theirs may use the same IDs.
+const IGNORE_MARK = '# Ruminator: what a model reads. Code is always read, for free.';
+// Written by 0.1.4 and earlier; still marks the block, and is reworded in place.
+const OLD_IGNORE_MARK = '# Ruminator (R42, R43): what a model reads. Code is always read, for free.';
+const hasIgnoreMark = text => text.includes(IGNORE_MARK) || text.includes(OLD_IGNORE_MARK);
 const IGNORE_BLOCK = [
   IGNORE_MARK,
   '# Rules after this block win. Each doc or image read is a model call.',
@@ -114,12 +118,17 @@ function wantedDoc(rel) {
   return !(dirs.some(d => TEST_DIRS.includes(d)) && TEST_DOCS.includes(name.split('.').pop().toLowerCase()));
 }
 
-// Puts the block first, so the repo's own rules after it win. Never touched once there.
+// Puts the block first, so the repo's own rules after it win. Once there, only the old header line
+// is ever changed: true (added), 'reworded' (old header replaced), false (nothing to do).
 function ensureGraphifyignore(root) {
   const file = path.join(root, '.graphifyignore');
   let current = '';
   try { current = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  if (current.includes(IGNORE_MARK)) return false;
+  if (current.includes(OLD_IGNORE_MARK)) {
+    fs.writeFileSync(file, current.replace(OLD_IGNORE_MARK, IGNORE_MARK));
+    return 'reworded';
+  }
+  if (hasIgnoreMark(current)) return false;
   const eol = current.includes('\r\n') ? '\r\n' : '\n';
   fs.writeFileSync(file, IGNORE_BLOCK.join(eol) + eol + current);
   return true;
@@ -800,7 +809,7 @@ function askedPath(root) {
 function convertState(root) {
   if (git(root, ['rev-parse', '-q', '--verify', 'HEAD']).status !== 0) return 'empty';
   const committed = git(root, ['show', 'HEAD:.graphifyignore']);
-  if (committed.status === 0 && committed.stdout.includes(IGNORE_MARK)) return 'ruminator';
+  if (committed.status === 0 && hasIgnoreMark(committed.stdout)) return 'ruminator';
   const asked = askedPath(root);
   return asked && fs.existsSync(asked) ? 'asked' : 'ask';
 }

@@ -317,7 +317,8 @@ test('images: only design and doc folders are read; the block goes first and is 
   fs.writeFileSync(path.join(own, '.graphifyignore'), 'vendor/\r\n');
   assert.equal(lib.ensureGraphifyignore(own), true);
   const text = fs.readFileSync(path.join(own, '.graphifyignore'), 'utf8');
-  assert.match(text, /^# Ruminator \(R42, R43\)[^\n]*\r\n/);
+  assert.match(text, /^# Ruminator: what a model reads[^\n]*\r\n/);
+  assert.doesNotMatch(text.split('# End of Ruminator rules.')[0], /\bR\d+\b/, 'no Ruminator requirement IDs in a user repo');
   assert.match(text, /\r\n\*\.png\r\n[\s\S]*!\*\*\/mockups\/\*\*\r\n[\s\S]*\r\nvendor\/\r\n$/, 'the repo rule stays last, so it wins');
   assert.equal(lib.ensureGraphifyignore(own), false, 'added once');
 
@@ -566,3 +567,20 @@ test('a project folder outside git is offered git init once; home and dump folde
   assert.equal(lib.takeGitInitQuestion(path.join(home, 'Downloads'), env), false);
   assert.equal(lib.takeGitInitQuestion(plain, env), false);
 });
+
+test('a repo with the old .graphifyignore header is still a Ruminator repo; only that line is reworded (R42, R61)', () => {
+  const old = '# Ruminator (R42, R43): what a model reads. Code is always read, for free.';
+  for (const header of [old, '# Ruminator: what a model reads. Code is always read, for free.']) {
+    const dir = gitRepo();
+    const rest = '\r\n*.png\r\n# End of Ruminator rules.\r\n# R42 is this repo\'s music library\r\nvendor/\r\n';
+    fs.writeFileSync(path.join(dir, '.graphifyignore'), header + rest);
+    spawnSync('git', ['-C', dir, 'add', '-A']);
+    spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'setup']);
+    assert.equal(lib.convertState(dir), 'ruminator', header);
+    assert.equal(lib.ensureGraphifyignore(dir), header === old ? 'reworded' : false);
+    const text = fs.readFileSync(path.join(dir, '.graphifyignore'), 'utf8');
+    assert.equal(text, '# Ruminator: what a model reads. Code is always read, for free.' + rest, 'not added twice; the repo lines untouched');
+    assert.equal(lib.ensureGraphifyignore(dir), false);
+  }
+});
+
