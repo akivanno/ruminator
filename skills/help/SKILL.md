@@ -30,7 +30,8 @@ solves the task, and a map of your code and docs that builds itself in
 - Repos with requirements: asks before coding behaviour no requirement
   covers, and before committing something new.
 - First session in a repo: asks once whether to make it a Ruminator repo
-  (`/ruminator:convert`).
+  (`/ruminator:convert`). A project folder outside git: asks once whether
+  to run `git init`.
 
 **Modes**: `/ruminator lite`, `full` (default), `ultra`, `off`
 

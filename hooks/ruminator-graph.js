@@ -52,6 +52,13 @@ function onSessionStart(data) {
     } catch (_) { /* asked next session */ }
     try { lib.markSeen(root, data.session_id); } catch (_) { /* report may repeat once */ }
     lib.startWorker(root);
+  } else {
+    try {
+      // R63: a project outside git, asked once per folder and machine while the mode is on.
+      if (lib.readMode() !== 'off' && lib.takeGitInitQuestion(data.cwd || process.cwd())) {
+        lines.push(`Ruminator: this folder looks like a project but is not a git repo, so Ruminator builds no knowledge graph here and keeps no requirements. Before you work on the user's first request, ask once, in one short question, whether to run \`git init\` here: it adds the graph, requirements and team features, and commits nothing. On yes, run \`node "${__filename}" --git-init\` and tell the user its line, then offer one first commit of their files (show what it would hold; build output and secrets left out with .gitignore), on their yes only; after that commit Ruminator offers to convert the repo. On no, go on with the request; it is not asked again for this folder.`);
+      }
+    } catch (_) { /* asked next session */ }
   }
   say('SessionStart', lines.join('\n'));
 }
@@ -103,6 +110,17 @@ function main() {
     try { line = lib.requirementsLine(lib.projectRoot(process.cwd()) || process.cwd(), { withCheck: true }); } catch (_) { /* below */ }
     process.stdout.write((line || 'Ruminator: no requirement docs found in this repo.') + '\n');
     process.exit(0);
+  }
+  if (process.argv.includes('--git-init')) {
+    const dir = process.cwd();
+    if (lib.projectRoot(dir)) { process.stdout.write('Ruminator: this folder is already in a git repo.\n'); return; }
+    const r = require('child_process').spawnSync('git', ['init', '-q'], { cwd: dir, encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) { process.stdout.write('Ruminator: git init failed: ' + (r.stderr || '').trim() + '\n'); process.exitCode = 1; return; }
+    const root = lib.projectRoot(dir);
+    lib.ensureGitignore(root); lib.ensureGraphifyrc(root); lib.ensureGraphifyignore(root);
+    lib.startWorker(root);
+    process.stdout.write(`Ruminator: ${root} is now a git repo, with nothing committed. .gitignore keeps ${lib.OUT}/ on this machine except its doc readings; the knowledge graph is being built in the background.\n`);
+    return;
   }
   if (process.argv.includes('--sync')) {
     lib.syncRefresh(lib.projectRoot(process.cwd()))

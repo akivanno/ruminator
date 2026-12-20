@@ -547,3 +547,22 @@ test('requirement docs without IDs are found by title; convert lists every other
   assert.doesNotMatch(report, /- CHANGELOG/);
 });
 
+
+test('a project folder outside git is offered git init once; home and dump folders never (R63)', () => {
+  const home = tmp();
+  const env = { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude') };
+  const project = path.join(home, 'Documents', 'console-os');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'Makefile'), 'all:\n');
+  fs.writeFileSync(path.join(home, 'README.md'), '# notes\n'); // the home folder holds a README too
+  fs.mkdirSync(path.join(home, 'Downloads'));
+  fs.writeFileSync(path.join(home, 'Downloads', 'package.json'), '{}');
+  const plain = path.join(home, 'photos');
+  fs.mkdirSync(plain);
+  fs.writeFileSync(path.join(plain, 'a.jpg'), '');
+  assert.equal(lib.takeGitInitQuestion(project, env), true);
+  assert.equal(lib.takeGitInitQuestion(project, env), false); // once per folder and machine
+  assert.equal(lib.takeGitInitQuestion(home, env), false);
+  assert.equal(lib.takeGitInitQuestion(path.join(home, 'Downloads'), env), false);
+  assert.equal(lib.takeGitInitQuestion(plain, env), false);
+});

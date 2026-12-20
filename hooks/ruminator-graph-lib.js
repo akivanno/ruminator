@@ -763,6 +763,33 @@ function readMode(env = process.env) {
   try { return fs.readFileSync(path.join(dir, '.ruminator-active'), 'utf8').trim() || 'off'; } catch (_) { return 'off'; }
 }
 
+// A folder outside git that looks like a project gets one offer of `git init` (R63). Never the
+// home folder or the usual dump folders, which R29 keeps unindexed.
+const PROJECT_MARKS = /^(README[^/]*|Makefile|CMakeLists\.txt|package\.json|pyproject\.toml|setup\.py|requirements\.txt|Cargo\.toml|go\.mod|pom\.xml|build\.gradle(\.kts)?|Gemfile|composer\.json|[^/]+\.(sln|csproj)|src)$/i;
+function looksLikeProject(dir, env = process.env) {
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  const same = (a, b) => path.relative(path.resolve(a), path.resolve(b)) === '';
+  const resolved = path.resolve(dir);
+  if (path.dirname(resolved) === resolved) return false; // a drive or filesystem root
+  if ([home, ...['Desktop', 'Downloads', 'Documents', 'OneDrive'].map(d => path.join(home, d))].some(d => same(dir, d))) return false;
+  try { return fs.readdirSync(dir).some(name => PROJECT_MARKS.test(name)); } catch (_) { return false; }
+}
+
+function gitInitAskedPath(dir, env = process.env) {
+  const config = env.CLAUDE_CONFIG_DIR || path.join(env.HOME || env.USERPROFILE || os.homedir(), '.claude');
+  return path.join(config, 'ruminator', 'git-init-asked', sha(path.resolve(dir).toLowerCase()).slice(0, 16));
+}
+
+// True once per folder and machine: the caller asks now, never again.
+function takeGitInitQuestion(dir, env = process.env) {
+  if (!looksLikeProject(dir, env)) return false;
+  const mark = gitInitAskedPath(dir, env);
+  if (fs.existsSync(mark)) return false;
+  fs.mkdirSync(path.dirname(mark), { recursive: true });
+  fs.writeFileSync(mark, path.resolve(dir) + '\n');
+  return true;
+}
+
 function askedPath(root) {
   const store = docStore(root);
   return store && path.join(path.dirname(store), 'convert-asked');
@@ -911,6 +938,7 @@ function statusReport(cwd, env = process.env) {
 }
 
 module.exports = {
+  looksLikeProject, takeGitInitQuestion,
   teamInstalled, statusReport, readMode, convertState, writeRepoState, markConvertAsked, teamSource, enableTeam, teamLine, convertReport,
   guardKind, nudgesSpent, rewriteHint, isStaleHint, startWorker, syncRefresh, fingerprint, copyMissing, docStore, NUDGE_CAP, TOOL_CAP_MS,
   graphifyKey, sharedKey, shareReadings, READINGS,

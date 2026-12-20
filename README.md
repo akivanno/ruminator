@@ -32,7 +32,9 @@ Not affiliated with or endorsed by either.
   asks before coding behaviour no requirement covers, and proposes the
   requirement with the next free ID.
 - **Sets up the repo, once.** The first session in an existing repo asks
-  whether to make it a Ruminator repo (see `/ruminator:convert` below).
+  whether to make it a Ruminator repo (see `/ruminator:convert` below). A
+  project folder that is not a git repo yet is asked, once, whether to run
+  `git init` there; nothing is committed without your yes.
 - **Shows a quiet band** above the prompt: the mode, buttons for the
   commands, and a little 8-bit bull that chews its cud while Claude works.
   Until the repo is a Ruminator repo, the band shows only Convert. A
@@ -43,7 +45,8 @@ Not affiliated with or endorsed by either.
 You need [Claude Code](https://claude.com/claude-code),
 [Node.js](https://nodejs.org) and [uv](https://docs.astral.sh/uv/) (the
 graph is fetched through `uvx` the first time, so that session needs
-internet). git, too: the graph only runs inside a git repo.
+internet). git, too: the graph only runs inside a git repo, and Ruminator
+offers `git init` in a project folder without one.
 
 At the prompt of a Claude Code session:
 
