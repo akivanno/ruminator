@@ -9,7 +9,7 @@ const { spawn, spawnSync } = require('child_process');
 
 const OUT = '.abomasus';
 // Keep in sync with the graphify MCP server args in .claude-plugin/plugin.json.
-const GRAPHIFY = ['--from', 'graphifyy[sql,mcp,ollama]==0.9.130', 'graphify'];
+const GRAPHIFY = ['--from', 'graphifyy[sql,mcp,ollama]==0.9.137', 'graphify'];
 const UPDATE_CAP_MS = 10 * 60 * 1000;
 const EXTRACT_CAP_MS = 20 * 60 * 1000;
 const MAX_PASSES = 3;
@@ -67,7 +67,7 @@ function ensureGitignore(root) {
   return right() ? 'added' : 'blocked';
 }
 
-// graphify 0.9.130's doc, paper, image and office types: the files a doc read looks at.
+// graphify 0.9.137's doc, paper, image and office types: the files a doc read looks at.
 // HTML is not one of them here: .graphifyrc makes it code (R41).
 const DOC_FILE = /\.(md|mdx|qmd|skill|txt|rst|j2|jinja2?|tpl|pdf|png|jpe?g|gif|webp|svg|docx|xlsx)$/i;
 
@@ -118,17 +118,30 @@ function wantedDoc(rel) {
   return !(dirs.some(d => TEST_DIRS.includes(d)) && TEST_DOCS.includes(name.split('.').pop().toLowerCase()));
 }
 
-// Puts the block first, so the repo's own rules after it win. Once there, only the old header line
-// is ever changed: true (added), 'reworded' (old header replaced), false (nothing to do).
+// The old header reworded, and every later copy of the first block dropped: 0.1.4 and earlier do not
+// know the new header and add their block again. A copy someone edited is kept.
+function tidyIgnore(text) {
+  const plain = block => block.replace(/\r\n/g, '\n').trimEnd();
+  let first = null;
+  return text.replaceAll(OLD_IGNORE_MARK, IGNORE_MARK)
+    .replace(/^# Ruminator: what a model reads\.[\s\S]*?^# End of Ruminator rules\.(\r?\n|$)/gm, block => {
+      if (first === null) { first = plain(block); return block; }
+      return plain(block) === first ? '' : block;
+    });
+}
+
+// Puts the block first, so the repo's own rules after it win. Once there, only Ruminator's own
+// lines are ever changed: true (added), 'tidied' (see tidyIgnore), false (nothing to do).
 function ensureGraphifyignore(root) {
   const file = path.join(root, '.graphifyignore');
   let current = '';
   try { current = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  if (current.includes(OLD_IGNORE_MARK)) {
-    fs.writeFileSync(file, current.replace(OLD_IGNORE_MARK, IGNORE_MARK));
-    return 'reworded';
+  if (hasIgnoreMark(current)) {
+    const tidy = tidyIgnore(current);
+    if (tidy === current) return false;
+    fs.writeFileSync(file, tidy);
+    return 'tidied';
   }
-  if (hasIgnoreMark(current)) return false;
   const eol = current.includes('\r\n') ? '\r\n' : '\n';
   fs.writeFileSync(file, IGNORE_BLOCK.join(eol) + eol + current);
   return true;
@@ -217,7 +230,7 @@ const READINGS = path.join(OUT, 'readings');
 const sha = (...parts) => parts.reduce((h, p) => h.update(p), crypto.createHash('sha256')).digest('hex');
 const FRONT_MATTER = /^---[ \t]*\r?$/m;
 
-// graphify 0.9.130's key for a doc reading (cache.file_hash): SHA-256 of the bytes (front matter
+// graphify 0.9.137's key for a doc reading (cache.file_hash): SHA-256 of the bytes (front matter
 // stripped from .md), a zero byte, then the path from the repo root. Line endings count.
 function graphifyKey(raw, rel) {
   if (rel.endsWith('.md')) {

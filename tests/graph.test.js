@@ -251,7 +251,7 @@ test('a failed refresh is never called current (R26)', async () => {
 });
 
 test("doc reading keys match graphify's, and shared ones ignore line endings (R31)", () => {
-  // Expected values computed by graphify 0.9.130's own cache.file_hash on these bytes.
+  // Expected values computed by graphify 0.9.137's own cache.file_hash on these bytes.
   const key = (text, rel) => lib.graphifyKey(Buffer.from(text, 'utf8'), rel).slice(0, 12);
   assert.equal(key('---\r\ntitle: X\r\n---\r\n# H\u00e9llo\r\nbody\r\n', 'docs/fm.md'), 'ca3b9107bad5', 'front matter, CRLF');
   assert.equal(key('---  \nnot: closed\n# t\n', 'docs/open.md'), '084ce4bf10e0', 'front matter never closed');
@@ -577,10 +577,29 @@ test('a repo with the old .graphifyignore header is still a Ruminator repo; only
     spawnSync('git', ['-C', dir, 'add', '-A']);
     spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'setup']);
     assert.equal(lib.convertState(dir), 'ruminator', header);
-    assert.equal(lib.ensureGraphifyignore(dir), header === old ? 'reworded' : false);
+    assert.equal(lib.ensureGraphifyignore(dir), header === old ? 'tidied' : false);
     const text = fs.readFileSync(path.join(dir, '.graphifyignore'), 'utf8');
     assert.equal(text, '# Ruminator: what a model reads. Code is always read, for free.' + rest, 'not added twice; the repo lines untouched');
     assert.equal(lib.ensureGraphifyignore(dir), false);
   }
 });
 
+test('a second .graphifyignore block added by an older Ruminator is removed (R42)', () => {
+  const dir = tmp();
+  const file = path.join(dir, '.graphifyignore');
+  for (const eol of ['\n', '\r\n']) {
+    fs.writeFileSync(file, `mine/${eol}`);
+    lib.ensureGraphifyignore(dir);
+    const good = fs.readFileSync(file, 'utf8');
+    const block = good.slice(0, good.indexOf('mine/'));
+    const oldBlock = block.replace('# Ruminator:', '# Ruminator (R42, R43):');
+    fs.writeFileSync(file, oldBlock + good); // what 0.1.4 and earlier do
+    assert.equal(lib.ensureGraphifyignore(dir), 'tidied');
+    assert.equal(fs.readFileSync(file, 'utf8'), good);
+    assert.equal(lib.ensureGraphifyignore(dir), false);
+    const edited = good + block.replace('*.xlsx' + eol, '');
+    fs.writeFileSync(file, edited);
+    assert.equal(lib.ensureGraphifyignore(dir), false, 'an edited copy is the user\'s');
+    assert.equal(fs.readFileSync(file, 'utf8'), edited);
+  }
+});

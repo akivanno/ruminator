@@ -1,6 +1,6 @@
 {
   "name": "ruminator",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Lazy senior dev mode with a self-building knowledge graph of your code and docs. Built on ponytail and graphify.",
   "author": { "name": "Leonardo Vannini" },
   "license": "Apache-2.0",
@@ -22,7 +22,7 @@
     "graphify": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["--from", "graphifyy[sql,mcp,ollama]==0.9.130", "graphify-mcp"],
+      "args": ["--from", "graphifyy[sql,mcp,ollama]==0.9.137", "graphify-mcp"],
       "env": { "GRAPHIFY_OUT": ".abomasus", "GRAPHIFY_NO_AUTO_REFRESH": "1" }
     }
   }

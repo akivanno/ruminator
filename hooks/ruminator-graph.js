@@ -36,7 +36,7 @@ function onSessionStart(data) {
     }
     try {
       const ignored = lib.ensureGraphifyignore(root);
-      if (ignored === 'reworded') lines.push("Ruminator reworded the first line of .graphifyignore in this repo: it named Ruminator's own requirement IDs, which could be read as this repo's. A one-line change, meant to be committed with the next commit; mention it once.");
+      if (ignored === 'tidied') lines.push("Ruminator tidied its own block in .graphifyignore in this repo: an older version had left a second copy of it, or a header naming Ruminator's own requirement IDs. The repo's own rules are untouched. If git shows a change there, it is meant to be committed; mention it once.");
       if (ignored === true) lines.push('Ruminator added rules to .graphifyignore in this repo saying what a model reads: images only in design and doc folders (mockups, wireframes, diagrams), and never licenses, changelogs, dependency lists, spreadsheets, templates or test inputs. Code is always read, for free. Mention it to the user once; it is meant to be committed.');
     } catch (e) {
       lines.push(`Ruminator could not update .graphifyignore: ${e.message}`);
