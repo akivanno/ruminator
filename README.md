@@ -37,6 +37,7 @@ Not affiliated with or endorsed by either.
   `git init` there; nothing is committed without your yes.
 - **Shows a quiet band** above the prompt: the mode, buttons for the
   commands, and a little 8-bit bull that chews its cud while Claude works.
+  Minimize, in the `⋯` menu, makes it one line until you press Expand.
   Until the repo is a Ruminator repo, the band shows only Convert. A
   problem shows as one line; press it to read it in full.
 

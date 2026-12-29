@@ -139,6 +139,46 @@ test('the bull is half blocks in the terminal and an SVG elsewhere, chewing whil
   await desk.unmount()
 })
 
+test('Minimize in the menu makes the band one line, kept across sessions, until Expand (R57)', async ($, on) => {
+  engine(on, { '/home/u/.claude/.ruminator-active': 'full' }, [])
+  const store: Record<string, unknown> = {}
+  on('store.get', (_, e) => ({ value: store[e.key] }))
+  on('store.set', (_, e) => {
+    store[e.key] = e.value
+    return { value: undefined }
+  })
+  let ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Button', key: 'minimize' })).toBeUndefined() // only in the menu
+  await ui.press({ key: 'menu' })
+  await ui.press({ key: 'minimize' })
+  expect(await ui.find({ type: 'Text', text: /● ruminator full/ })).toBeDefined()
+  expect(await ui.find({ type: 'Raster' })).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: 'cmd-review' })).toBeUndefined()
+  expect(store.minimized).toBe(true)
+  await ui.unmount()
+
+  // Collapsed by Claude Code itself, Expand could do nothing: not shown.
+  ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, isCollapsed: true } })
+  expect(await ui.find({ type: 'Button', key: 'expand' })).toBeUndefined()
+  await ui.unmount()
+
+  ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'expand' })
+  expect(await ui.find({ type: 'Button', key: 'cmd-review' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'minimize' })).toBeUndefined() // the menu comes back closed
+  expect(store.minimized).toBe(false)
+  await ui.unmount()
+})
+
+test('a band minimized in an earlier session starts minimized (R57)', async ($, on) => {
+  engine(on, { '/home/u/.claude/.ruminator-active': 'full' }, [])
+  on('store.get', () => ({ value: true }))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'expand' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'cmd-review' })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('collapsed, the band is one line', async ($, on) => {
   engine(on, { '/home/u/.claude/.ruminator-active': 'ultra' }, [])
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, isCollapsed: true } })

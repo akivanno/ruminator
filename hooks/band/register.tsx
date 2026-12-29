@@ -1,5 +1,5 @@
 // Ruminator's band above the prompt (R57, R58, R62): the bull, the four modes, the commands, and a
-// menu with the team setup; only Convert in a repo that is not a Ruminator repo yet. The graph's state
+// menu with the team setup and Minimize; only Convert in a repo that is not a Ruminator repo yet. The graph's state
 // shows only while it is busy or after a failure, and a failure expands to its full text.
 import type { EngineInterface, Register } from 'claude-code'
 
@@ -60,6 +60,7 @@ export const register: Register = on => {
   let frame = 0
   let menu = false
   let expanded = false // the failure line, shown in full until it changes
+  let minimized: boolean | null = null // the user's choice, kept in the store across sessions; null until read
   let level: string | null = null // set on a press, until the flag file catches up
   let lastNote = ''
   let chew: { cancel: () => void } | undefined
@@ -128,6 +129,13 @@ export const register: Register = on => {
       menu = !menu
       $.ui.invalidate('ui.render')
     }
+    minimized ??= (await $.store.get('minimized').catch(() => false)) === true
+    const setMinimized = async (to: boolean) => {
+      minimized = to
+      menu = false
+      $.ui.invalidate('ui.render')
+      await $.store.set('minimized', to).catch(() => undefined) // not saved: holds for this session
+    }
     const toggleNote = () => {
       expanded = !expanded
       $.ui.invalidate('ui.render')
@@ -145,11 +153,13 @@ export const register: Register = on => {
         : <Text dimColor wrap="truncate-end" maxLines={1}>{note.text}</Text>
     const noteFull = note?.warn && expanded ? <Text key="note-full" color="warning" wrap="wrap">{note.text}</Text> : null
 
-    // Collapsed or short of room: the mode and the graph's line only.
-    if (e.props.isCollapsed || e.props.maxRows < Math.max(3, SPRITE ? rows(SPRITE) : 0)) {
+    // Minimized, collapsed or short of room: the mode and the graph's line only.
+    const noRoom = e.props.isCollapsed || e.props.maxRows < Math.max(3, SPRITE ? rows(SPRITE) : 0)
+    if (minimized || noRoom) {
       const line = (
         <Box flexDirection="row" gap={1} width={e.surface === 'terminal' ? e.props.bodyColumns : undefined}>
           {convert ? convertButton : <Text color={current === 'off' ? undefined : 'suggestion'} dimColor={current === 'off'}>● ruminator {current}</Text>}
+          {!noRoom && <Button key="expand" plain label="Expand" onPress={() => setMinimized(false)} />}
           {note && <Text color={note.warn ? 'warning' : undefined} dimColor={!note.warn} wrap="truncate-end" maxLines={1}>{note.text}</Text>}
         </Box>
       )
@@ -203,6 +213,7 @@ export const register: Register = on => {
               {team
                 ? <Text color="success">✓ Installed for team</Text>
                 : <Button key="team" plain label="Install for team" onPress={() => run('team')} />}
+              <Button key="minimize" plain label="Minimize" onPress={() => setMinimized(true)} />
             </Box>
           )}
           {noteFull}
