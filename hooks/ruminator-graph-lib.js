@@ -449,7 +449,9 @@ async function readDocs(root, messages, onStart, damaged) {
       if (store) copyMissing(store, local);
       shareReadings(root, 'in');
     }
-    const args = ['extract', '.', '--backend', backend, ...(damaged ? ['--force'] : [])];
+    // A re-read doc often yields fewer nodes; without --allow-dedup-shrink graphify then refuses to save,
+    // every session. It still refuses an incomplete read (that takes --allow-partial).
+    const args = ['extract', '.', '--backend', backend, '--allow-dedup-shrink', ...(damaged ? ['--force'] : [])];
     const started = Date.now();
     let extract = await runGraphify(root, args, EXTRACT_CAP_MS, extraEnv);
     // A chunk that failed once (a model hiccup) fails the whole run; the chunks that worked are cached,
